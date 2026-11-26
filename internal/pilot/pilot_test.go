@@ -156,6 +156,28 @@ func TestPostgresPilot(t *testing.T) {
 	if err != nil || downloadPlan.Manifest.Games[0].SHA256 != strings.Repeat("e", 64) {
 		t.Fatal("save data selected as game", err)
 	}
+	input.Kind = "game"
+	input.SHA256 = strings.Repeat("b", 64)
+	input.URL = "https://drive.google.com/file/d/file_123456789/view"
+	input.Filename = "drive.iso"
+	driveArtifact, err := store.CreateArtifact(ctx, input, "test-admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Plan(ctx, db, "racing", b, true); err == nil {
+		t.Fatal("private Drive URL passed directly to cabinet")
+	}
+	resolved := 0
+	downloadPlan, err = PlanWithDownloads(ctx, db, "racing", b, true, func(_ context.Context, id string) (string, error) {
+		if id != driveArtifact.ID {
+			t.Fatal("wrong artifact resolved")
+		}
+		resolved++
+		return "https://api.example.org/v1/downloads/artifacts/" + id + "?ticket=synthetic", nil
+	})
+	if err != nil || resolved != 1 || len(downloadPlan.Manifest.Games) != 1 || !strings.HasPrefix(downloadPlan.Manifest.Games[0].Source.URL, "https://api.example.org/") {
+		t.Fatal("Drive source was not resolved", err)
+	}
 	observation.SourcePage = "https://archive.org/details/test?token=secret"
 	if err = observation.Validate(); err == nil {
 		t.Fatal("token-bearing research reference accepted")

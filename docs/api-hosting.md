@@ -4,6 +4,8 @@ The same Go executable runs as a foreground process or a container. No startup
 entry, scheduled task or Windows service is required. The Windows credential
 helper is optional; the service itself is portable and configured by environment.
 
+For private ROMs, see [Drive authentication and artifact downloads](drive-artifacts.md).
+
 ## Local Windows workflow
 
 ```powershell
@@ -58,6 +60,16 @@ Apps environment or second compute plan is required. The existing Sengoku backen
 is a separate application and must not be overwritten. Keep a stable NCade app
 name and update that same app on subsequent releases. GitHub Actions currently
 builds and tests only; it does not deploy to Azure.
+
+When an administrator changes locations, the public outbound IP can change.
+Update the `admin-0` rule in **App Service → Networking → Access restrictions**
+to that location's public IPv4 address with `/32`. Keep the unmatched action set
+to Deny. The deployment/SCM site currently inherits the main site's rules, so
+both Postman and ZIP deployment need the new IP. Azure Resource Manager still
+allows an authorized administrator to update these rules while the app returns
+403. Keep private deployment parameters in sync so a later infrastructure apply
+does not restore the stale IP. A VPN with a fixed outbound IP avoids per-location
+updates. See [Microsoft's access-restriction guide](https://learn.microsoft.com/azure/app-service/app-service-ip-restrictions).
 
 [deploy/azure/catalog-api-appservice.bicep](../deploy/azure/catalog-api-appservice.bicep)
 references an existing Windows plan and creates only the named app and its

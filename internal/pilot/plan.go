@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/KdotIV/NostalgiaCade/internal/drive"
 	"github.com/KdotIV/NostalgiaCade/internal/emucatalog"
 	"github.com/KdotIV/NostalgiaCade/internal/library"
 )
@@ -24,6 +25,12 @@ type Selection struct {
 }
 
 func Plan(ctx context.Context, db *sql.DB, genre string, bindings Bindings, availableOnly bool) (Selection, error) {
+	return PlanWithDownloads(ctx, db, genre, bindings, availableOnly, nil)
+}
+
+// PlanWithDownloads resolves private Drive references at the trusted operator
+// boundary. Only short-lived, artifact-specific URLs enter the cabinet manifest.
+func PlanWithDownloads(ctx context.Context, db *sql.DB, genre string, bindings Bindings, availableOnly bool, resolve func(context.Context, string) (string, error)) (Selection, error) {
 	p := Selection{Genre: genre, Missing: []string{}, Manifest: library.Manifest{Version: 1, GenreID: genre, Games: []library.Entry{}}}
 	if err := bindings.Validate(); err != nil {
 		return p, err
@@ -65,7 +72,7 @@ func Plan(ctx context.Context, db *sql.DB, genre string, bindings Bindings, avai
 	for _, g := range games {
 		b, ok := bindings.Games[g.Key]
 		if !ok {
-			entry, found, e := downloadEntry(ctx, db, g)
+			entry, found, e := downloadEntry(ctx, db, g, resolve)
 			if e != nil {
 				return p, e
 			}
@@ -153,11 +160,18 @@ func Plan(ctx context.Context, db *sql.DB, genre string, bindings Bindings, avai
 
 // downloadEntry uses only approved, fully described game payloads. Research
 // metadata and save/firmware artifacts can never become a game download.
-func downloadEntry(ctx context.Context, db *sql.DB, game Candidate) (library.Entry, bool, error) {
+func downloadEntry(ctx context.Context, db *sql.DB, game Candidate, resolvers ...func(context.Context, string) (string, error)) (library.Entry, bool, error) {
 	entry := library.Entry{ID: game.Key, Title: game.Title, EmulatorID: game.Emulator, Source: library.Source{Kind: "download", Authorized: true}}
-	err := db.QueryRowContext(ctx, `SELECT a.sha256,a.download_bytes,l.filename,s.source_url,a.license_evidence_url FROM catalog.game_editions e JOIN catalog.game_edition_artifacts l ON l.edition_id=e.id JOIN catalog.artifacts a ON a.id=l.artifact_id JOIN catalog.artifact_sources s ON s.artifact_id=a.id WHERE e.game_key=$1 AND a.kind='game' AND a.permission_status='approved' AND a.license_evidence_url IS NOT NULL AND s.mode='authorized_url' AND l.filename IS NOT NULL AND NOT l.reference_only ORDER BY a.created_at DESC,a.id,s.id LIMIT 1`, game.Key).Scan(&entry.SHA256, &entry.Bytes, &entry.Filename, &entry.Source.URL, &entry.Source.AuthorizationURL)
+	var artifactID string
+	err := db.QueryRowContext(ctx, `SELECT a.id,a.sha256,a.download_bytes,l.filename,s.source_url,a.license_evidence_url FROM catalog.game_editions e JOIN catalog.game_edition_artifacts l ON l.edition_id=e.id JOIN catalog.artifacts a ON a.id=l.artifact_id JOIN catalog.artifact_sources s ON s.artifact_id=a.id WHERE e.game_key=$1 AND a.kind='game' AND a.permission_status='approved' AND a.license_evidence_url IS NOT NULL AND s.mode='authorized_url' AND l.filename IS NOT NULL AND NOT l.reference_only ORDER BY a.created_at DESC,a.id,s.id LIMIT 1`, game.Key).Scan(&artifactID, &entry.SHA256, &entry.Bytes, &entry.Filename, &entry.Source.URL, &entry.Source.AuthorizationURL)
 	if err == sql.ErrNoRows {
 		return entry, false, nil
+	}
+	if err == nil && drive.IsURL(entry.Source.URL) {
+		if len(resolvers) == 0 || resolvers[0] == nil {
+			return entry, false, fmt.Errorf("private Drive artifacts require the catalog API download resolver")
+		}
+		entry.Source.URL, err = resolvers[0](ctx, artifactID)
 	}
 	return entry, err == nil, err
 }

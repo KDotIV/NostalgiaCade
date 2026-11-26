@@ -44,6 +44,9 @@ public sealed class CoreSession(string dataDirectory, string executablePath) : I
                 start.Environment.Remove("NCADE_TEST_POSTGRES_DSN");
                 start.Environment.Remove("NCADE_ADMIN_TOKEN");
                 start.Environment.Remove("NCADE_ADMIN_SUBJECT");
+                start.Environment.Remove("NCADE_DRIVE_SERVICE_ACCOUNT_JSON");
+                start.Environment.Remove("NCADE_DOWNLOAD_SIGNING_KEY");
+                start.Environment.Remove("NCADE_CATALOG_API_TOKEN");
                 start.ArgumentList.Add(DataDirectory);
                 _startupError = null;
                 _ownedProcess = new Process { StartInfo = start };

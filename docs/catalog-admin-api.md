@@ -27,8 +27,15 @@ The default listener is `127.0.0.1:8090`. A listener outside loopback requires `
 | `GET /v1/catalog/genres` | Arcade Suite genre identifiers and display order |
 | `GET /v1/catalog/games?genre=racing` | Game/edition IDs and genre membership; bounded to 1,000 editions |
 | `GET /v1/catalog/emulators/{slug}/onboarding` | Emulator onboarding instructions |
+| `GET /v1/admin/drive/files/{fileId}` | Inspect a downloadable file within the configured ROMs folder |
+| `POST /v1/admin/artifacts/{id}/download-ticket` | Issue a 24-hour link for an approved Drive artifact |
+| `GET /v1/downloads/artifacts/{id}?ticket=...` | Download one artifact using its scoped ticket; HEAD and one byte range are also supported |
 
 Catalog/admin routes currently serve the administrator. The desktop still talks to the local Go core over IPC; trusted catalog tooling builds its installation manifests. These endpoints do not introduce a cabinet authentication protocol.
+
+See [private Drive artifacts](drive-artifacts.md) for folder-only authentication,
+local/Azure configuration, expiring links and suite planning. The download route
+uses its scoped ticket instead of the admin bearer token.
 
 ## Insert an artifact
 

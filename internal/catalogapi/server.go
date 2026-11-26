@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KdotIV/NostalgiaCade/internal/drive"
 	"github.com/KdotIV/NostalgiaCade/internal/emucatalog"
 	"github.com/google/uuid"
 )
@@ -34,14 +35,22 @@ func (c Config) Validate() error {
 
 // NewHandler maps a server-configured bearer credential to Sengoku-Admin.
 // No body, query, role header, or client-supplied subject can grant this role.
-func NewHandler(db *sql.DB, config Config) (http.Handler, error) {
-	return newHandler(db, Store{DB: db}, config)
+func NewHandler(db *sql.DB, config Config, options ...DownloadOptions) (http.Handler, error) {
+	return newHandler(db, Store{DB: db}, config, options...)
 }
-func newHandler(db *sql.DB, store artifactStore, config Config) (http.Handler, error) {
+func newHandler(db *sql.DB, store artifactStore, config Config, options ...DownloadOptions) (http.Handler, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
+	var downloads DownloadOptions
+	if len(options) > 0 {
+		downloads = options[0]
+	}
+	if err := downloads.Validate(); err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
+	content := mountDownloads(mux, store, downloads)
 	mux.HandleFunc("POST /v1/admin/artifacts", func(w http.ResponseWriter, r *http.Request) {
 		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || media != "application/json" {
@@ -65,6 +74,27 @@ func newHandler(db *sql.DB, store artifactStore, config Config) (http.Handler, e
 		if err = input.Validate(); err != nil {
 			problem(w, 400, err.Error())
 			return
+		}
+		if drive.IsURL(input.URL) {
+			fileID, err := drive.FileID(input.URL)
+			if err != nil {
+				problem(w, 400, err.Error())
+				return
+			}
+			if downloads.Drive == nil {
+				problem(w, 503, "Drive downloads are not configured")
+				return
+			}
+			file, err := downloads.Drive.Inspect(r.Context(), fileID)
+			if err != nil {
+				problem(w, 502, "Drive file unavailable in the configured folder")
+				return
+			}
+			if !matchesDrive(input, file) {
+				problem(w, 409, "Drive content differs from catalog metadata")
+				return
+			}
+			input.URL = "https://drive.google.com/file/d/" + fileID + "/view"
 		}
 		artifact, err := store.CreateArtifact(r.Context(), input, config.AdminSubject)
 		if err != nil {
@@ -107,6 +137,10 @@ func newHandler(db *sql.DB, store artifactStore, config Config) (http.Handler, e
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if strings.HasPrefix(r.URL.Path, "/v1/downloads/") {
+			content.ServeHTTP(w, r)
+			return
+		}
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		actual := sha256.Sum256([]byte(token))
 		if !ok || subtle.ConstantTimeCompare(expected[:], actual[:]) != 1 {

@@ -7,8 +7,9 @@ The Avalonia/Go/IPC/database foundation is now implemented. [Development instruc
 November 11 implementation update: the current remote API is catalog-only. Fleet,
 venue management and reporting tables were removed from PostgreSQL; they remain
 future capabilities in this proposal. See the [current Go structure](go-project-layout.md)
-and [local/Azure host](api-hosting.md). The API is portable, with Azure deployment
-assets prepared but no hosted environment deployed by this work.
+and [local/Azure host](api-hosting.md). One catalog API is deployed to the existing
+Azure App Service plan. The demo also supports [private Drive artifacts](drive-artifacts.md)
+through that API; Google credentials remain on the server.
 
 ## Confirmed product
 

@@ -9,20 +9,26 @@ import (
 	"strconv"
 
 	"github.com/KdotIV/NostalgiaCade/internal/catalogapi"
+	"github.com/KdotIV/NostalgiaCade/internal/drive"
 	"github.com/jackc/pgx/v5"
 )
 
 type Config struct {
-	Listen, TLSCert, TLSKey string
-	BehindTLSProxy          bool
-	PostgresDSN             string
-	Admin                   catalogapi.Config
+	Listen, TLSCert, TLSKey                                      string
+	BehindTLSProxy                                               bool
+	PostgresDSN                                                  string
+	Admin                                                        catalogapi.Config
+	DriveCredentials, DriveFolder, PublicURL, DownloadSigningKey string
 }
 
 // Load supports the same environment contract on Windows, Linux and Azure.
 // Secrets have no command-line flags so they never enter a process command line.
 func Load(args []string, getenv func(string) string, output io.Writer) (Config, error) {
 	c := Config{Listen: getenv("NCADE_API_LISTEN"), TLSCert: getenv("NCADE_API_TLS_CERT"), TLSKey: getenv("NCADE_API_TLS_KEY"), PostgresDSN: getenv("NCADE_POSTGRES_DSN"), Admin: catalogapi.Config{AdminToken: getenv("NCADE_ADMIN_TOKEN"), AdminSubject: getenv("NCADE_ADMIN_SUBJECT")}}
+	c.DriveCredentials = getenv("NCADE_DRIVE_SERVICE_ACCOUNT_JSON")
+	c.DriveFolder = getenv("NCADE_DRIVE_FOLDER_ID")
+	c.PublicURL = getenv("NCADE_API_PUBLIC_URL")
+	c.DownloadSigningKey = getenv("NCADE_DOWNLOAD_SIGNING_KEY")
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:8090"
 	}
@@ -50,6 +56,11 @@ func Load(args []string, getenv func(string) string, output io.Writer) (Config, 
 func (c Config) Validate() error {
 	if err := c.Admin.Validate(); err != nil {
 		return err
+	}
+	if c.DriveCredentials != "" || c.DriveFolder != "" || c.PublicURL != "" || c.DownloadSigningKey != "" {
+		if c.DriveCredentials == "" || !drive.ValidID(c.DriveFolder) || c.PublicURL == "" || len(c.DownloadSigningKey) < 32 || c.DownloadSigningKey == c.Admin.AdminToken {
+			return fmt.Errorf("Drive requires service-account JSON, folder ID, public API URL and a separate download signing key")
+		}
 	}
 	host, port, err := net.SplitHostPort(c.Listen)
 	if err != nil {

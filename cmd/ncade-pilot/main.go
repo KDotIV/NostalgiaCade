@@ -146,7 +146,7 @@ func run() error {
 		}
 		return emit(out)
 	}
-	selection, err := pilot.Plan(ctx, db, *genre, bindings, *partial)
+	selection, err := pilot.PlanWithDownloads(ctx, db, *genre, bindings, *partial, pilot.APIResolver(os.Getenv("NCADE_CATALOG_API_URL"), os.Getenv("NCADE_CATALOG_API_TOKEN")))
 	if *action == "plan" {
 		if emitErr := emit(selection); emitErr != nil {
 			return emitErr

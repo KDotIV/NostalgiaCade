@@ -9,6 +9,8 @@
 !internal/apihost/**
 !internal/catalogapi/
 !internal/catalogapi/**
+!internal/drive/
+!internal/drive/**
 !internal/emucatalog/
 !internal/emucatalog/**
 !internal/postgres/

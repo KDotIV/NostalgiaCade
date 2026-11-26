@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/KdotIV/NostalgiaCade/internal/catalogapi"
+	"github.com/KdotIV/NostalgiaCade/internal/drive"
 	"github.com/KdotIV/NostalgiaCade/internal/postgres"
 	"github.com/google/uuid"
 )
@@ -27,7 +28,15 @@ func Run(ctx context.Context, c Config, logger *slog.Logger) error {
 		return err
 	}
 	defer db.Close()
-	catalog, err := catalogapi.NewHandler(db, c.Admin)
+	var downloads catalogapi.DownloadOptions
+	if c.DriveCredentials != "" {
+		client, e := drive.New(ctx, c.DriveCredentials, c.DriveFolder)
+		if e != nil {
+			return e
+		}
+		downloads = catalogapi.DownloadOptions{Drive: client, PublicURL: c.PublicURL, SigningKey: c.DownloadSigningKey}
+	}
+	catalog, err := catalogapi.NewHandler(db, c.Admin, downloads)
 	if err != nil {
 		return err
 	}
@@ -112,7 +121,10 @@ func newHandler(catalog http.Handler, ready func(context.Context) error, drainin
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		rw := &responseStatus{ResponseWriter: w}
 		defer func() {
-			if recover() != nil {
+			if recovered := recover(); recovered != nil {
+				if recovered == http.ErrAbortHandler {
+					panic(recovered)
+				}
 				logger.Error("request panicked", "request_id", requestID)
 				if rw.code == 0 {
 					writeStatus(rw, 500, "internal_error")

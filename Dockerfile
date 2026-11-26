@@ -7,6 +7,7 @@ RUN go mod download
 COPY cmd/ncade-api ./cmd/ncade-api
 COPY internal/apihost ./internal/apihost
 COPY internal/catalogapi ./internal/catalogapi
+COPY internal/drive ./internal/drive
 COPY internal/emucatalog ./internal/emucatalog
 COPY internal/postgres ./internal/postgres
 ARG TARGETOS=linux
