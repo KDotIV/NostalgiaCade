@@ -29,6 +29,7 @@ func (s *downloadStore) CreateArtifact(_ context.Context, a ArtifactInput, _ str
 }
 
 type fakeDrive struct {
+	name        string
 	size        int64
 	checksum    string
 	opened      int
@@ -40,7 +41,7 @@ func (d *fakeDrive) Inspect(context.Context, string) (drive.File, error) {
 	if d.unavailable {
 		return drive.File{}, drive.ErrUnavailable
 	}
-	return drive.File{ID: "file_123456789", Size: d.size, SHA256: d.checksum}, nil
+	return drive.File{ID: "file_123456789", Name: d.name, Size: d.size, SHA256: d.checksum}, nil
 }
 func (d *fakeDrive) Open(_ context.Context, _ string, byteRange string) (*http.Response, error) {
 	d.opened++
@@ -59,7 +60,7 @@ func (d *fakeDrive) Open(_ context.Context, _ string, byteRange string) (*http.R
 }
 
 func TestDriveTicketDownloadAndRevocation(t *testing.T) {
-	s := &downloadStore{artifact: Artifact{ID: "00000000-0000-0000-0000-000000000001", ArtifactInput: ArtifactInput{Kind: "game", Bytes: 4, URL: "https://drive.google.com/file/d/file_123456789/view", SHA256: strings.Repeat("a", 64), Format: "iso", PermissionStatus: "approved", LicenseEvidenceURL: "https://example.org/license"}}}
+	s := &downloadStore{artifact: Artifact{ID: "00000000-0000-0000-0000-000000000001", PermissionStatus: "approved", ArtifactInput: ArtifactInput{Kind: "game", Bytes: 4, URL: "https://drive.google.com/file/d/file_123456789/view", SHA256: strings.Repeat("a", 64), Format: "iso"}}}
 	d := &fakeDrive{size: 4, checksum: s.artifact.SHA256}
 	o := DownloadOptions{d, "https://api.example.org", strings.Repeat("s", 64)}
 	h, err := newHandler(nil, s, Config{testToken, "admin"}, o)

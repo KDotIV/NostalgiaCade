@@ -92,7 +92,7 @@ func matchesDrive(a ArtifactInput, f drive.File) bool {
 }
 
 func approved(a Artifact) bool {
-	return a.PermissionStatus == "approved" && validHTTPS(a.LicenseEvidenceURL)
+	return a.PermissionStatus == "approved"
 }
 
 func mountDownloads(admin *http.ServeMux, store artifactStore, o DownloadOptions) http.Handler {

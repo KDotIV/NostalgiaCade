@@ -6,17 +6,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/KdotIV/NostalgiaCade/internal/emucatalog"
 )
 
 func (m *Manager) validateEntry(ctx context.Context, s Setup, e Entry, reference ...bool) error {
 	if !identifier.MatchString(e.ID) || strings.TrimSpace(e.Title) == "" || len(e.Title) > 200 || !digest.MatchString(e.SHA256) || e.Bytes <= 0 || e.Bytes > 128*1024*1024*1024 {
 		return fail("invalid_entry", "entry requires an ID, title, SHA-256 and a size between 1 byte and 128 GiB")
 	}
-	if _, err := supportedExtension(e.Filename); err != nil {
+	archive := gameArchiveFormat(e.Filename) != ""
+	if archive && (!emucatalog.SafeName(e.Filename) || filepath.Base(e.Filename) != e.Filename || e.InstalledBytes < 0 || e.InstalledBytes > maxGameBytes) {
+		return fail("invalid_entry", "game archives require a plain filename and installedBytes between 0 and 128 GiB; zero measures the image during extraction")
+	}
+	if _, err := supportedExtension(e.Filename); !archive && err != nil {
 		return err
 	}
 	var adapter string
@@ -28,8 +33,22 @@ func (m *Manager) validateEntry(ctx context.Context, s Setup, e Entry, reference
 		return err
 	}
 	ref := len(reference) > 0 && reference[0] && e.Source.Kind == "local"
-	if err = validateAdapterFormat(adapter, e.Filename, ref); err != nil {
-		return err
+	if archive && (ref || adapter == "rpcs3") {
+		return fail("reference_required", "archives must be extracted as managed, self-contained games; RPCS3 folders still require a local reference")
+	}
+	if !archive {
+		if err = validateAdapterFormat(adapter, e.Filename, ref); err != nil {
+			return err
+		}
+	}
+	if archive {
+		if a, exists, e2 := m.managedTarget(ctx, s, e); e2 != nil {
+			return e2
+		} else if exists {
+			if err = validateAdapterFormat(adapter, filepath.Base(a.Path), false); err != nil {
+				return err
+			}
+		}
 	}
 	switch e.Source.Kind {
 	case "local":
@@ -41,8 +60,12 @@ func (m *Manager) validateEntry(ctx context.Context, s Setup, e Entry, reference
 		}
 		// A retained, content-addressed target can be used without reattaching
 		// original import media. The worker verifies its full hash before removal.
-		if info, e2 := os.Lstat(filepath.Join(s.Paths.ROMs, contentName(e))); !ref && e2 == nil && info.Mode().IsRegular() && info.Size() == e.Bytes {
-			return nil
+		if !ref {
+			if _, exists, e2 := m.managedTarget(ctx, s, e); e2 != nil {
+				return e2
+			} else if exists {
+				return nil
+			}
 		}
 		if err := noLinks(e.Source.Path); err != nil {
 			return err
@@ -55,9 +78,8 @@ func (m *Manager) validateEntry(ctx context.Context, s Setup, e Entry, reference
 			return fail("invalid_source", "local source is missing or its size has changed")
 		}
 	case "download":
-		evidence, err := url.Parse(e.Source.AuthorizationURL)
-		if !e.Source.Authorized || err != nil || evidence.Scheme != "https" || evidence.Host == "" || evidence.User != nil || e.Source.Path != "" {
-			return fail("authorization_required", "download needs explicit authorization and an HTTPS permission/license evidence URL")
+		if e.Source.Path != "" {
+			return fail("invalid_source", "a download source cannot also specify a local path")
 		}
 		return allowedURL(e.Source.URL, s.DownloadHosts)
 	default:
@@ -110,6 +132,7 @@ func (m *Manager) plan(ctx context.Context, s Setup, manifest Manifest) (Plan, [
 	}
 	keep := map[string]bool{}
 	entries := map[string]bool{}
+	var allocated int64
 	for _, e := range manifest.Games {
 		if entries[e.ID] {
 			return p, nil, fail("invalid_manifest", "duplicate game ID")
@@ -126,13 +149,25 @@ func (m *Manager) plan(ctx context.Context, s Setup, manifest Manifest) (Plan, [
 		} // External originals never belong to genre cleanup.
 		a := artifactName(e)
 		if !keep[a] {
-			info, err := os.Lstat(filepath.Join(s.Paths.ROMs, contentName(e)))
-			if errors.Is(err, os.ErrNotExist) {
-				p.AcquireBytes += e.Bytes
-			} else if err != nil {
+			_, exists, err := m.managedTarget(ctx, s, e)
+			if err != nil {
 				return p, nil, err
-			} else if !info.Mode().IsRegular() || info.Size() != e.Bytes {
-				return p, nil, fail("content_changed", "managed target file is invalid; resolve it before switching")
+			}
+			if !exists {
+				p.AcquireBytes += e.Bytes
+				needed := allocated + e.Bytes
+				if gameArchiveFormat(e.Filename) != "" {
+					if e.InstalledBytes == 0 {
+						p.UnmeasuredArchives++
+					}
+					needed += e.InstalledBytes
+					allocated += e.InstalledBytes
+				} else {
+					allocated += e.Bytes
+				}
+				if needed > p.RequiredBytes {
+					p.RequiredBytes = needed
+				}
 			}
 		}
 		keep[a] = true
@@ -169,7 +204,7 @@ func (m *Manager) plan(ctx context.Context, s Setup, manifest Manifest) (Plan, [
 	if err != nil {
 		return p, nil, err
 	}
-	if free+p.ReclaimBytes < p.AcquireBytes+m.reserveBytes {
+	if free+p.ReclaimBytes < p.RequiredBytes+m.reserveBytes {
 		return p, nil, fail("disk_full", "target does not fit even after removing old managed games")
 	}
 	return p, remove, nil
@@ -188,6 +223,9 @@ func (m *Manager) Plan(ctx context.Context, manifest Manifest) (Plan, error) {
 	return p, err
 }
 func (m *Manager) recordArtifact(ctx context.Context, e Entry) error {
+	if gameArchiveFormat(e.Filename) != "" {
+		return nil
+	} // Journal the extracted digest before publishing it.
 	_, err := m.db.ExecContext(ctx, "INSERT INTO installed_artifacts(id,sha256,kind,relative_path,size_bytes) VALUES(?,?,'game',?,?) ON CONFLICT(id) DO NOTHING", artifactName(e), e.SHA256, contentName(e), e.Bytes)
 	return err
 }
@@ -240,9 +278,14 @@ func (m *Manager) runImport(ctx context.Context, id string, r ImportRequest) err
 		if err = m.acquire(ctx, s, root, r.Entry, id); err != nil {
 			return err
 		}
-		path = filepath.Join(s.Paths.ROMs, contentName(r.Entry))
+		a, err := m.entryArtifact(ctx, r.Entry)
+		if err != nil {
+			return err
+		}
+		path = filepath.Join(s.Paths.ROMs, a.Path)
+		r.Entry.SHA256, r.Entry.Bytes = a.Hash, a.Bytes
 		ownership = "managed"
-		aid = artifactName(r.Entry)
+		aid = a.ID
 	}
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -298,8 +341,12 @@ func (m *Manager) runSwitch(ctx context.Context, id string, r SwitchRequest) err
 			}
 			continue
 		}
-		if _, e2 := root.Lstat(contentName(e)); e2 == nil {
-			if err = verifyFile(ctx, filepath.Join(s.Paths.ROMs, contentName(e)), e.SHA256, e.Bytes); err != nil {
+		a, exists, e2 := m.managedTarget(ctx, s, e)
+		if e2 != nil {
+			return e2
+		}
+		if exists {
+			if err = verifyFile(ctx, filepath.Join(s.Paths.ROMs, a.Path), a.Hash, a.Bytes); err != nil {
 				return err
 			}
 			continue
@@ -355,6 +402,9 @@ func (m *Manager) runSwitch(ctx context.Context, id string, r SwitchRequest) err
 		if e.Reference {
 			continue
 		}
+		if err = m.phase(ctx, id, "acquiring"); err != nil {
+			return err
+		}
 		if err = m.recordArtifact(ctx, e); err != nil {
 			return err
 		}
@@ -374,6 +424,17 @@ func (m *Manager) runSwitch(ctx context.Context, id string, r SwitchRequest) err
 		ownership, path, artifactID := "managed", filepath.Join(s.Paths.ROMs, contentName(e)), artifactName(e)
 		if e.Reference {
 			ownership, path, artifactID = "external", e.Source.Path, ""
+		} else {
+			// Use this transaction for the lookup: SQLite uses one connection.
+			var a artifact
+			if err = tx.QueryRowContext(ctx, "SELECT id,relative_path,sha256,size_bytes FROM installed_artifacts WHERE id=? AND kind='game'", artifactID).Scan(&a.ID, &a.Path, &a.Hash, &a.Bytes); err != nil {
+				return err
+			}
+			if err = validateArtifactRecord(a); err != nil {
+				return err
+			}
+			path = filepath.Join(s.Paths.ROMs, a.Path)
+			e.SHA256, e.Bytes = a.Hash, a.Bytes
 		}
 		if err = insertGame(ctx, tx, "suite-"+r.Manifest.GenreID+"-"+e.ID, r.Manifest.GenreID, "suite", ownership, path, artifactID, e); err != nil {
 			return err
@@ -388,9 +449,8 @@ func (m *Manager) runSwitch(ctx context.Context, id string, r SwitchRequest) err
 	return tx.Commit()
 }
 func (m *Manager) validateRemoval(ctx context.Context, s Setup, root *os.Root, a artifact) error {
-	ext, err := supportedExtension(a.ID)
-	if err != nil || !digest.MatchString(a.Hash) || a.ID != a.Hash+ext || a.Path != "content/"+a.ID {
-		return fail("unsafe_inventory", "refusing an invalid managed game path")
+	if err := validateArtifactRecord(a); err != nil {
+		return err
 	}
 	info, err := root.Lstat(a.Path)
 	if errors.Is(err, os.ErrNotExist) {

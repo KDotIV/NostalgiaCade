@@ -16,3 +16,5 @@
 !internal/database/migrations/README.md
 postman/*
 scripts/Copy-AzureAdminToken.ps1
+NostalgiaCade.code-workspace
+internal/library/testdata/archives/*

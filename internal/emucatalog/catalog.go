@@ -17,6 +17,25 @@ import (
 //go:embed windows.json
 var snapshot []byte
 
+// SupportsGameImage is shared by catalog authoring and the cabinet installer.
+// Containers are handled separately; this describes the actual launch file.
+func SupportsGameImage(adapter, filename string) bool {
+	formats := map[string]string{
+		"dolphin":     ".iso .gcm .rvz .wbfs .ciso .gcz .dol .elf",
+		"duckstation": ".chd .pbp .exe .ps-exe",
+		"pcsx2":       ".iso .chd .cso .gz .elf",
+		"rpcs3":       ".bin .elf .self",
+		"eden":        ".nsp .xci .nro",
+	}
+	ext := strings.ToLower(path.Ext(filename))
+	for _, allowed := range strings.Fields(formats[adapter]) {
+		if ext == allowed {
+			return true
+		}
+	}
+	return false
+}
+
 type Package struct {
 	Slug             string         `json:"slug"`
 	Name             string         `json:"name"`

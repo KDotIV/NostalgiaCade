@@ -360,8 +360,9 @@ func TestSetupAndSourcePolicy(t *testing.T) {
 	}
 	e := downloadable(entry(t, f, "game", "game"))
 	e.Source.Authorized = false
-	if err := f.m.validateEntry(context.Background(), f.setup, e); err == nil {
-		t.Fatal("unauthorized source accepted")
+	e.Source.AuthorizationURL = ""
+	if err := f.m.validateEntry(context.Background(), f.setup, e); err != nil {
+		t.Fatal("admin-provided download required redundant permission metadata", err)
 	}
 	for _, raw := range []string{"http://approved.example/game", "https://evil.example/game", "https://user:secret@approved.example/game", "https://approved.example:443/game", "https://127.0.0.1/game"} {
 		if err := allowedURL(raw, f.setup.DownloadHosts); err == nil {

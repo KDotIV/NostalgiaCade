@@ -6,7 +6,7 @@ files; this change does not rewrite history or revoke existing copies.
 
 The public repository contains only a placeholder and
 `build/migrations.lock.json`, which records filenames and normalized SHA-256
-checksums. The private bundle contains ten current PostgreSQL/SQLite migration
+checksums. The private bundle contains eleven current PostgreSQL/SQLite migration
 files. It contains no database passwords. Keep bundles in access-controlled
 storage and supply them only to trusted build/deployment jobs.
 
@@ -41,6 +41,11 @@ environment-only `NCADE_MIGRATIONS_ZIP_BASE64` secret. The repository variable
 `NCADE_PRIVATE_BUILDS_ENABLED` enables the desktop and database jobs. Both jobs
 must explicitly reference `environment: private-build` to access that secret.
 
+The game-registration update uses the versioned environment secret
+`NCADE_MIGRATIONS_ZIP_BASE64_V2`. Its workflow maps that value to the same import
+environment variable. The original secret remains available to earlier commits;
+SQL and ZIP contents are never added to the public repository.
+
 For a new repository, reproduce these settings:
 
 1. Create a protected GitHub environment named `private-build`, restrict it to
@@ -67,9 +72,10 @@ never receive this bundle. Go caching is disabled in private jobs because compil
 packages embed SQL. Do not upload private SQL, the archive, or binaries
 embedding it as public CI artifacts. The current ZIP is small enough for a secret;
 move to authenticated private artifact storage if the bundle grows beyond GitHub's
-secret size limit. When updating the bundle, replace the environment secret rather
-than creating a repository-wide secret, and verify the corresponding checksum
-manifest before approving the next run.
+secret size limit. Use a versioned environment secret when the manifest changes,
+then update the workflow's secret reference in the same commit as the manifest.
+This keeps earlier commits buildable. Verify the matching checksum manifest before
+approving the next run; never use a repository-wide migration secret.
 
 See GitHub's [environment protection](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 and [secret limits](https://docs.github.com/en/actions/reference/security/secrets).

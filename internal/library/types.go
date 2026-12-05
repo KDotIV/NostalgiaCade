@@ -35,14 +35,15 @@ type Source struct {
 	AuthorizationURL string `json:"authorizationUrl,omitempty"`
 }
 type Entry struct {
-	Reference  bool   `json:"reference,omitempty"`
-	ID         string `json:"id"`
-	Title      string `json:"title"`
-	EmulatorID string `json:"emulatorId"`
-	Filename   string `json:"filename"`
-	SHA256     string `json:"sha256"`
-	Bytes      int64  `json:"bytes"`
-	Source     Source `json:"source"`
+	InstalledBytes int64  `json:"installedBytes,omitempty"`
+	Reference      bool   `json:"reference,omitempty"`
+	ID             string `json:"id"`
+	Title          string `json:"title"`
+	EmulatorID     string `json:"emulatorId"`
+	Filename       string `json:"filename"`
+	SHA256         string `json:"sha256"`
+	Bytes          int64  `json:"bytes"`
+	Source         Source `json:"source"`
 }
 type Manifest struct {
 	Version int     `json:"version"`
@@ -89,11 +90,13 @@ type Operation struct {
 	Result string `json:"result"`
 }
 type Plan struct {
-	Revision        int64    `json:"revision"`
-	RemoveGames     []string `json:"removeGames"`
-	ReclaimBytes    int64    `json:"reclaimBytes"`
-	AcquireBytes    int64    `json:"acquireBytes"`
-	RetainArtifacts []string `json:"retainArtifacts"`
+	UnmeasuredArchives int      `json:"unmeasuredArchives,omitempty"`
+	RequiredBytes      int64    `json:"requiredBytes"`
+	Revision           int64    `json:"revision"`
+	RemoveGames        []string `json:"removeGames"`
+	ReclaimBytes       int64    `json:"reclaimBytes"`
+	AcquireBytes       int64    `json:"acquireBytes"`
+	RetainArtifacts    []string `json:"retainArtifacts"`
 }
 type Session struct {
 	Purpose    string `json:"purpose,omitempty"`

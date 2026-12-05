@@ -71,11 +71,58 @@ func newHandler(db *sql.DB, store artifactStore, config Config, options ...Downl
 			badJSON(w, err)
 			return
 		}
+		if input.gameRequest() {
+			if err = input.validateGame(); err != nil {
+				problem(w, 400, err.Error())
+				return
+			}
+			fileID := input.DriveFileID
+			if input.URL != "" {
+				linkID, parseErr := drive.FileID(input.URL)
+				if parseErr != nil || (fileID != "" && fileID != linkID) {
+					problem(w, 400, "supply a Drive file ID or a matching Drive file link")
+					return
+				}
+				fileID = linkID
+			}
+			if !drive.ValidID(fileID) {
+				problem(w, 400, "driveFileId or a Drive file link in url is required")
+				return
+			}
+			if downloads.Drive == nil {
+				problem(w, 503, "Drive downloads are not configured")
+				return
+			}
+			file, inspectErr := downloads.Drive.Inspect(r.Context(), fileID)
+			if inspectErr != nil {
+				problem(w, 502, "Drive file unavailable in the configured folder")
+				return
+			}
+			if input.Bytes != file.Size {
+				problem(w, 409, "bytes differs from the uploaded Drive file size")
+				return
+			}
+			if !digest.MatchString(file.SHA256) {
+				problem(w, 409, "Drive has not supplied the file checksum yet; retry when upload processing is complete")
+				return
+			}
+			if fileFormat(file.Name) != canonicalFormat(input.Format) {
+				problem(w, 400, "format differs from the uploaded file's extension")
+				return
+			}
+			input.Format = canonicalFormat(input.Format)
+			input.DriveFileID, input.Filename, input.SHA256 = fileID, file.Name, file.SHA256
+			input.URL = "https://drive.google.com/file/d/" + fileID + "/view"
+			input.InstalledBytes = file.Size
+			if gameArchive(input.Format) {
+				input.InstalledBytes = 0
+			} // Measured by the cabinet during extraction.
+		}
 		if err = input.Validate(); err != nil {
 			problem(w, 400, err.Error())
 			return
 		}
-		if drive.IsURL(input.URL) {
+		if !input.gameRequest() && drive.IsURL(input.URL) {
 			fileID, err := drive.FileID(input.URL)
 			if err != nil {
 				problem(w, 400, err.Error())
@@ -126,9 +173,10 @@ func newHandler(db *sql.DB, store artifactStore, config Config, options ...Downl
 		respond(w, 200, c)
 	})
 	mux.HandleFunc("GET /v1/catalog/genres", jsonQuery(db, `SELECT COALESCE(jsonb_agg(v),'[]') FROM (SELECT id,name,display_order AS "displayOrder",target_entries AS "targetEntries" FROM catalog.genres ORDER BY display_order) v`))
+	mux.HandleFunc("GET /v1/catalog/suites", jsonQuery(db, `SELECT COALESCE(jsonb_agg(v),'[]') FROM (SELECT s.name,s.genre_id AS "genreId",r.id AS "releaseId",r.version,r.status,(s.selected_release_id=r.id) AS selected FROM catalog.suites s JOIN catalog.suite_releases r ON r.suite_id=s.id ORDER BY s.genre_id,r.version DESC) v`))
 	mux.HandleFunc("GET /v1/catalog/games", func(w http.ResponseWriter, r *http.Request) {
 		// Bound output and expose the IDs needed to attach an uploaded artifact.
-		rawQuery(w, r, db, `SELECT COALESCE(jsonb_agg(v),'[]') FROM (SELECT g.id,g.title,e.id AS "editionId",e.game_key AS "gameKey",e.emulator_slug AS "emulatorSlug",p.slug AS platform,ARRAY(SELECT genre_id FROM catalog.game_genres WHERE game_id=g.id ORDER BY genre_id) AS genres FROM catalog.games g JOIN catalog.game_editions e ON e.game_id=g.id JOIN catalog.platforms p ON p.id=e.platform_id WHERE ($1='' OR EXISTS(SELECT 1 FROM catalog.game_genres gg WHERE gg.game_id=g.id AND gg.genre_id=$1)) ORDER BY g.title,e.id LIMIT 1000) v`, r.URL.Query().Get("genre"))
+		rawQuery(w, r, db, `SELECT COALESCE(jsonb_agg(v),'[]') FROM (SELECT g.id,g.title,e.id AS "editionId",e.game_key AS "gameKey",e.emulator_slug AS "emulatorSlug",p.slug AS platform,ARRAY(SELECT genre_id FROM catalog.game_genres WHERE game_id=g.id ORDER BY genre_id) AS genres,ARRAY(SELECT release_id FROM catalog.suite_games WHERE edition_id=e.id ORDER BY release_id) AS "releaseIds" FROM catalog.games g JOIN catalog.game_editions e ON e.game_id=g.id JOIN catalog.platforms p ON p.id=e.platform_id WHERE ($1='' OR EXISTS(SELECT 1 FROM catalog.game_genres gg WHERE gg.game_id=g.id AND gg.genre_id=$1)) ORDER BY g.title,e.id LIMIT 1000) v`, r.URL.Query().Get("genre"))
 	})
 	mux.HandleFunc("GET /v1/catalog/emulators/{slug}/onboarding", func(w http.ResponseWriter, r *http.Request) {
 		rawQuery(w, r, db, `SELECT COALESCE(jsonb_agg(v),'[]') FROM (SELECT step_key AS "stepKey",instructions FROM catalog.onboarding_steps WHERE emulator_slug=$1 ORDER BY step_key) v`, r.PathValue("slug"))
@@ -171,10 +219,14 @@ func badJSON(w http.ResponseWriter, err error) {
 }
 func storeError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, ErrCatalogInput):
+		problem(w, 400, err.Error())
+	case errors.Is(err, ErrCatalogConflict):
+		problem(w, 409, err.Error())
 	case errors.Is(err, ErrConflict):
 		problem(w, 409, "artifact with this kind and SHA-256 already exists")
 	case errors.Is(err, ErrNotFound):
-		problem(w, 404, "artifact or game edition not found")
+		problem(w, 404, "artifact, suite release, platform or game edition not found")
 	default:
 		problem(w, 500, "catalog operation failed")
 	}

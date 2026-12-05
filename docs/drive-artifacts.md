@@ -52,20 +52,19 @@ URLs, query strings, bodies and credentials. Treat signed URLs as temporary secr
 
 ## Add and retrieve artifacts
 
-1. Authenticate as Sengoku Admin and call `GET /v1/admin/drive/files/{fileId}`.
-   It returns filename, byte count, available SHA-256 and canonical URL, after
-   checking folder membership. Compute SHA-256 independently if Drive omits it.
-2. Send the usual fields to `POST /v1/admin/artifacts`, with `url` set to that
-   Drive file URL. Size and available Drive checksum are checked before insertion.
-   Approved games still require permission evidence, an edition association and
-   a playable filename. A ZIP/7z archive does not become a playable game image.
-3. Call `POST /v1/admin/artifacts/{id}/download-ticket` for an approved artifact.
-   The response includes an artifact-specific URL valid for 24 hours, expiry,
-   size and checksum. No Google token or admin token is included.
-4. GET that URL without admin authentication. The API checks the ticket, current
-   PostgreSQL approval/source/integrity fields, and Drive folder/file metadata.
-   HEAD and one `Range: bytes=start-end` or `bytes=start-` are also supported.
-   The cabinet verifies the complete file's size and SHA-256 before installation.
+1. Upload the game into ROMs and obtain its Drive file ID or sharing link.
+2. Send the game name, suite release ID, download bytes, genre, console/emulator,
+   format and Drive reference to `POST /v1/admin/artifacts`. See the
+   [minimal request](catalog-admin-api.md#add-a-game-artifact). The API reads
+   filename/checksum from Drive and creates the game and suite links atomically.
+   Admin submissions need no legal-evidence URL or separate approval field.
+3. Call `POST /v1/admin/artifacts/{id}/download-ticket`. The response includes
+   a scoped download URL valid for 24 hours, expiry, size and checksum.
+4. GET the URL without admin authentication. HEAD and one byte range are supported.
+   The cabinet verifies the download size/hash. Game 7z, RAR and tar+gzip archives
+   are measured and extracted into one supported launch image; the archive is
+   removed afterward. Saves, settings and local imports retain their preservation
+   rules. Passwords, external volumes and multiple playable images are unsupported.
 
 The relay streams through the existing API with four concurrent transfer slots,
 a 30-minute maximum transfer time, and a 30-second stalled-write deadline. IIS's

@@ -207,7 +207,7 @@ func TestPostgresMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(first.Applied) != 5 {
+	if len(first.Applied) != 6 {
 		t.Fatalf("expected clean test database, applied %v", first.Applied)
 	}
 	second, err := Migrate(ctx, db, "postgres")

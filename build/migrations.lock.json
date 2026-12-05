@@ -22,6 +22,10 @@
       "sha256": "da56a3c8d0d1016712c27cbb53ee98e2b8efaae20419d867e4c79f91b55a0091"
     },
     {
+      "path": "postgres/006_game_registration.sql",
+      "sha256": "acde13faca72b3b956733e3d5704d0105a3a0ab1aefa3fbdbe98ca25bb7a3728"
+    },
+    {
       "path": "sqlite/001_local_state.sql",
       "sha256": "d7facb9fdfa3ecb4982895bd5309aae146127cfbe73f3bf1c0017eef1afb1442"
     },

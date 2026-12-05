@@ -76,8 +76,10 @@ func (m *Manager) cleanupPartials(ctx context.Context, s Setup) error {
 		return err
 	}
 	for _, id := range ids {
-		if err = root.Remove("content/.partial-" + id); err != nil && !os.IsNotExist(err) {
-			return err
+		for _, prefix := range []string{"content/.partial-", "content/.archive-", "content/.extract-"} {
+			if err = root.Remove(prefix + id); err != nil && !os.IsNotExist(err) {
+				return err
+			}
 		}
 	}
 	emulators, err := m.openOwned(s.Paths.Emulators)

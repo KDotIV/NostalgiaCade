@@ -5,6 +5,9 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
+	"io/fs"
+	"path"
+	"sort"
 	"strings"
 )
 
@@ -20,13 +23,32 @@ func CleanupCatalog(ctx context.Context, db *sql.DB) (MigrationResult, error) {
 	if tracked {
 		return Migrate(ctx, db, "postgres")
 	}
-	result := MigrationResult{Version: cleanupVersion, Applied: []string{}}
-	body, err := migrations.ReadFile("migrations/postgres/" + cleanupVersion)
+	result := MigrationResult{Applied: []string{}}
+	paths, err := fs.Glob(migrations, "migrations/postgres/*.sql")
 	if err != nil {
 		return result, err
 	}
-	body = []byte(strings.ReplaceAll(string(body), "\r\n", "\n"))
-	hash := fmt.Sprintf("%x", sha256.Sum256(body))
+	files := map[string][]byte{}
+	hashes := map[string]string{}
+	var versions []string
+	for _, filename := range paths {
+		version := path.Base(filename)
+		if version < cleanupVersion {
+			continue
+		}
+		body, err := migrations.ReadFile(filename)
+		if err != nil {
+			return result, err
+		}
+		body = []byte(strings.ReplaceAll(string(body), "\r\n", "\n"))
+		files[version] = body
+		hashes[version] = fmt.Sprintf("%x", sha256.Sum256(body))
+		versions = append(versions, version)
+	}
+	if files[cleanupVersion] == nil {
+		return result, fmt.Errorf("private catalog upgrade migrations are unavailable")
+	}
+	sort.Strings(versions)
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return result, err
@@ -42,32 +64,43 @@ func CleanupCatalog(ctx context.Context, db *sql.DB) (MigrationResult, error) {
 	if err != nil {
 		return result, err
 	}
-	applied := false
+	applied := map[string]bool{}
 	for rows.Next() {
 		var version, previous string
 		if err = rows.Scan(&version, &previous); err != nil {
 			rows.Close()
 			return result, err
 		}
-		if version != cleanupVersion || previous != hash {
+		if hashes[version] == "" || previous != hashes[version] {
 			rows.Close()
 			return result, fmt.Errorf("unknown or modified catalog cleanup migration")
 		}
-		applied = true
+		applied[version] = true
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
 		return result, err
 	}
-	if !applied {
-		if _, err = tx.ExecContext(ctx, string(body)); err != nil {
-			return result, err
+	missing := false
+	for _, version := range versions {
+		if !applied[version] {
+			missing = true
+		} else if missing {
+			return result, fmt.Errorf("catalog upgrade history has a gap before %s", version)
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO catalog.cleanup_migrations(version,sha256) VALUES($1,$2)`, cleanupVersion, hash); err != nil {
-			return result, err
+	}
+	for _, version := range versions {
+		if !applied[version] {
+			if _, err = tx.ExecContext(ctx, string(files[version])); err != nil {
+				return result, err
+			}
+			if _, err = tx.ExecContext(ctx, `INSERT INTO catalog.cleanup_migrations(version,sha256) VALUES($1,$2)`, version, hashes[version]); err != nil {
+				return result, err
+			}
+			result.Applied = append(result.Applied, version)
 		}
-		result.Applied = append(result.Applied, cleanupVersion)
+		result.Version = version
 	}
 	return result, tx.Commit()
 }

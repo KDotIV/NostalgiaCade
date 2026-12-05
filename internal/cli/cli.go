@@ -198,6 +198,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	root.AddCommand(emulator)
 	var localPath, title, genre, emulatorID, key string
 	var reference bool
+	var installedBytes int64
 	imp := &cobra.Command{Use: "import", Short: "Copy a local game into a persistent local library, or reference its original", RunE: func(*cobra.Command, []string) error {
 		path, err := filepath.Abs(localPath)
 		if err != nil || localPath == "" {
@@ -226,7 +227,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		if key == "" {
 			key = uuid.NewString()
 		}
-		e := library.Entry{ID: "import", Title: title, EmulatorID: emulatorID, Filename: filepath.Base(path), SHA256: fmt.Sprintf("%x", h.Sum(nil)), Bytes: info.Size(), Source: library.Source{Kind: "local", Path: path}}
+		e := library.Entry{ID: "import", Title: title, EmulatorID: emulatorID, Filename: filepath.Base(path), SHA256: fmt.Sprintf("%x", h.Sum(nil)), Bytes: info.Size(), InstalledBytes: installedBytes, Source: library.Source{Kind: "local", Path: path}}
 		return submit(library.Request{Key: key, Kind: "import", Import: &library.ImportRequest{Entry: e, GenreID: genre, Reference: reference}})
 	}}
 	imp.Flags().StringVar(&localPath, "path", "", "Local source file; originals are never removed")
@@ -235,6 +236,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	imp.Flags().StringVar(&emulatorID, "emulator", "dolphin", "Registered emulator profile")
 	imp.Flags().StringVar(&key, "key", "", "Retry-safe idempotency key")
 	imp.Flags().BoolVar(&reference, "reference", false, "Reference the original file without copying")
+	imp.Flags().Int64Var(&installedBytes, "installed-bytes", 0, "Optional extracted game image size for advance disk planning; zero measures it during extraction")
 	root.AddCommand(imp)
 	var entryFile, downloadGenre, downloadKey string
 	download := &cobra.Command{Use: "download", Short: "Download an authorized game using reviewed metadata", RunE: func(*cobra.Command, []string) error {

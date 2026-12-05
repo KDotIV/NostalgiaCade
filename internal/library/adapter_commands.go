@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"github.com/KdotIV/NostalgiaCade/internal/emucatalog"
 	"io"
 	"os"
 	"path/filepath"
@@ -96,23 +97,14 @@ func validateAdapterFormat(adapter, filename string, reference bool) error {
 		return err
 	}
 	ext := strings.ToLower(filepath.Ext(filename))
-	formats := map[string]string{
-		"dolphin":     ".iso .gcm .rvz .wbfs .ciso .gcz .dol .elf",
-		"duckstation": ".chd .pbp .exe .ps-exe",
-		"pcsx2":       ".iso .chd .cso .gz .elf",
-		"rpcs3":       ".bin .elf .self",
-		"eden":        ".nsp .xci .nro",
-	}
-	for _, allowed := range strings.Fields(formats[adapter]) {
-		if ext == allowed {
-			if adapter == "rpcs3" && !reference {
-				return fail("reference_required", "RPCS3 boot files require a local --reference import with the complete game folder kept in place")
-			}
-			if adapter == "rpcs3" && ext == ".bin" && !strings.EqualFold(filename, "EBOOT.BIN") {
-				return fail("unsupported_format", "RPCS3 BIN imports must select EBOOT.BIN")
-			}
-			return nil
+	if emucatalog.SupportsGameImage(adapter, filename) {
+		if adapter == "rpcs3" && !reference {
+			return fail("reference_required", "RPCS3 boot files require a local --reference import with the complete game folder kept in place")
 		}
+		if adapter == "rpcs3" && ext == ".bin" && !strings.EqualFold(filename, "EBOOT.BIN") {
+			return fail("unsupported_format", "RPCS3 BIN imports must select EBOOT.BIN")
+		}
+		return nil
 	}
 	return fail("unsupported_format", "%s does not support this format in NCade; use a supported self-contained image (PS1: CHD/PBP; PS2: ISO/CHD; PS3: referenced EBOOT.BIN/ELF/SELF; Switch: NSP/XCI/NRO)", adapter)
 }

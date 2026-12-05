@@ -132,12 +132,7 @@ func TestPostgresPilot(t *testing.T) {
 	if _, err = store.CreateArtifact(ctx, input, "test-admin"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = Plan(ctx, db, "racing", b, true); err == nil {
-		t.Fatal("unreviewed payload became downloadable")
-	}
 	input.SHA256 = strings.Repeat("e", 64)
-	input.PermissionStatus = "approved"
-	input.LicenseEvidenceURL = "https://example.org/license"
 	if _, err = store.CreateArtifact(ctx, input, "test-admin"); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +154,9 @@ func TestPostgresPilot(t *testing.T) {
 	input.Kind = "game"
 	input.SHA256 = strings.Repeat("b", 64)
 	input.URL = "https://drive.google.com/file/d/file_123456789/view"
-	input.Filename = "drive.iso"
+	input.Filename = "drive.7z"
+	input.Format = "7z"
+	input.InstalledBytes = 102400
 	driveArtifact, err := store.CreateArtifact(ctx, input, "test-admin")
 	if err != nil {
 		t.Fatal(err)
@@ -178,11 +175,26 @@ func TestPostgresPilot(t *testing.T) {
 	if err != nil || resolved != 1 || len(downloadPlan.Manifest.Games) != 1 || !strings.HasPrefix(downloadPlan.Manifest.Games[0].Source.URL, "https://api.example.org/") {
 		t.Fatal("Drive source was not resolved", err)
 	}
+	if downloadPlan.Manifest.Games[0].InstalledBytes != input.InstalledBytes || downloadPlan.Manifest.Games[0].Filename != input.Filename {
+		t.Fatal("archive metadata was not passed to the installer")
+	}
+	input.Name, input.ReleaseID, input.GenreID = "Synthetic admin-added racing game", ID("release/racing/1"), "racing"
+	input.Platform, input.EmulatorSlug, input.EditionID = "ps2", "pcsx2", ""
+	input.SHA256, input.InstalledBytes = strings.Repeat("1", 64), 0
+	if _, err = store.CreateArtifact(ctx, input, "test-admin"); err != nil {
+		t.Fatal(err)
+	}
+	downloadPlan, err = PlanWithDownloads(ctx, db, "racing", b, true, func(_ context.Context, id string) (string, error) {
+		return "https://api.example.org/v1/downloads/artifacts/" + id + "?ticket=synthetic", nil
+	})
+	if err != nil || downloadPlan.CatalogEntries != 21 || downloadPlan.AvailableEntries != 2 {
+		t.Fatal("new admin game was not included in its suite", downloadPlan, err)
+	}
 	observation.SourcePage = "https://archive.org/details/test?token=secret"
 	if err = observation.Validate(); err == nil {
 		t.Fatal("token-bearing research reference accepted")
 	}
-	if err = db.QueryRow(`SELECT count(*) FROM public.schema_migrations`).Scan(&count); err != nil || count != 5 {
+	if err = db.QueryRow(`SELECT count(*) FROM public.schema_migrations`).Scan(&count); err != nil || count != 6 {
 		t.Fatal("foundation history changed", count, err)
 	}
 	var hash string

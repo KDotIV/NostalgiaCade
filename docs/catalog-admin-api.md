@@ -13,7 +13,7 @@ $env:NCADE_ADMIN_SUBJECT = 'Sengoku-Admin'
 ./artifacts/bin/ncade-api.exe
 ```
 
-The default listener is `127.0.0.1:8090`. A listener outside loopback requires `--tls-cert` and `--tls-key`, or explicit `--behind-tls-proxy` with a controlled HTTPS ingress. Use a dedicated runtime database login with catalog schema usage; SELECT on the catalog; INSERT on artifacts, artifact_sources and game_edition_artifacts; and the UPDATE privilege needed for `SELECT FOR KEY SHARE` on game_editions. Do not distribute database or admin API credentials to cabinets. Both Go and C# child-process launchers strip the administrative environment variables.
+The default listener is `127.0.0.1:8090`. A listener outside loopback requires `--tls-cert` and `--tls-key`, or explicit `--behind-tls-proxy` with a controlled HTTPS ingress. Use a dedicated runtime database login with catalog schema usage; SELECT on the catalog; INSERT on artifacts, artifact_sources, game_edition_artifacts, games, game_editions, game_genres and suite_games; and UPDATE(id) on game_editions and suite_releases for row locks. Do not distribute database or admin API credentials to cabinets. Both Go and C# child-process launchers strip the administrative environment variables.
 
 ## Routes
 
@@ -21,9 +21,10 @@ The default listener is `127.0.0.1:8090`. A listener outside loopback requires `
 | --- | --- |
 | `GET /health/live` | Anonymous process liveness |
 | `GET /health/ready` | Anonymous database/schema readiness; 503 when unavailable or draining |
-| `POST /v1/admin/artifacts` | Inserts an artifact, HTTPS source and optional edition association atomically |
-| `GET /v1/catalog/artifacts/{id}` | Returns type, byte counts, checksum, format, permission and a download URL |
+| `POST /v1/admin/artifacts` | Registers a Drive game, genre and suite membership atomically; also accepts generic artifact metadata |
+| `GET /v1/catalog/artifacts/{id}` | Returns type, byte counts, checksum, format, linked game metadata and a download URL |
 | `GET /v1/catalog/emulators` | Latest reviewed Windows/x64 emulator package manifests, including download URLs |
+| `GET /v1/catalog/suites` | Suite release IDs, genres, status and current selection |
 | `GET /v1/catalog/genres` | Arcade Suite genre identifiers and display order |
 | `GET /v1/catalog/games?genre=racing` | Game/edition IDs and genre membership; bounded to 1,000 editions |
 | `GET /v1/catalog/emulators/{slug}/onboarding` | Emulator onboarding instructions |
@@ -37,42 +38,67 @@ See [private Drive artifacts](drive-artifacts.md) for folder-only authentication
 local/Azure configuration, expiring links and suite planning. The download route
 uses its scoped ticket instead of the admin bearer token.
 
-## Insert an artifact
+## Add a game artifact
 
-Send `Content-Type: application/json` and one object:
+Upload the game to the configured ROMs folder, then send this JSON to
+`POST /v1/admin/artifacts` with the Sengoku Admin bearer token:
 
 ```json
 {
-  "kind": "game",
-  "bytes": 1048576,
-  "installedBytes": 1048576,
-  "url": "https://downloads.example.org/game.iso",
-  "sha256": "replace-with-the-64-character-lowercase-sha256",
-  "format": "iso",
-  "permissionStatus": "approved",
-  "licenseEvidenceUrl": "https://example.org/distribution-permission",
-  "editionId": "replace-with-an-edition-uuid-from-the-games-endpoint",
-  "filename": "game.iso"
+  "name": "OutRun 2006: Coast 2 Coast",
+  "releaseId": "replace-with-the-racing-suite-release-uuid",
+  "bytes": 738970149,
+  "genreId": "racing",
+  "platform": "ps2",
+  "emulatorSlug": "pcsx2",
+  "format": "7z",
+  "driveFileId": "1_WKw7AMwqkXpyTCv7CO6rPxGVwVL1IPO"
 }
 ```
 
-Replace the example values with real metadata. Supported kinds are `game`, `save_data`, `firmware`, `emulator`, `utility` and `artwork`. `bytes` must be positive. `installedBytes` defaults to zero when not measured. SHA-256, format and an HTTPS URL are required. `permissionStatus` defaults to `unreviewed`; `approved` needs an HTTPS evidence URL. An edition association is optional; include `filename` when supplying `editionId`. This endpoint records metadata; it does not upload file bytes, certify a URL's contents, create a new game, or publish an emulator release. Publish complete emulator manifests with `ncade-catalog --action publish` so executable paths, allowed hosts and requirements remain validated.
+Use `GET /v1/catalog/suites` to find the Arcade Suite release. Its genre must
+match `genreId`; select a draft release. Instead of `driveFileId`, `url` may
+contain the Drive sharing link. `bytes` is the uploaded file's size, including
+compression. No checksum, extracted size, permission status or evidence URL is
+required from the admin. Submissions are already approved for NCade use.
 
-```powershell
-$headers = @{ Authorization = "Bearer $env:NCADE_ADMIN_TOKEN" }
-Invoke-RestMethod http://127.0.0.1:8090/v1/catalog/games?genre=racing -Headers $headers
-Invoke-RestMethod http://127.0.0.1:8090/v1/admin/artifacts `
-  -Method Post -Headers $headers -ContentType application/json `
-  -InFile ./artifact.json
-```
+The API reads the filename and SHA-256 from Drive, verifies the supplied byte
+count and format, and reuses a game with the exact title (case-insensitive) or
+matching game key. It creates missing game/edition metadata, associates the genre,
+and adds the edition to the release in one transaction. Existing suite emulator
+pins are preserved. An unknown release year remains NULL. Ambiguous existing
+editions require the optional `editionId`; the API never guesses among revisions.
 
-Success returns **201**, the created artifact and a `Location` header. Invalid or unknown fields return **400**, missing/invalid authentication **401**, missing editions **404**, duplicate `(kind, sha256)` **409**, oversized bodies **413**, and the wrong content type **415**. Database failures return a generic **500** without SQL values or credentials. Duplicate submissions do not change existing content or permissions.
+The release must already exist. Adding to a selected release makes the game
+available to that suite's next plan; adding to another draft does not change the
+suite's selection. Suites support 1–100 entries. Duplicate kind/checksum pairs
+return 409 and roll back all registration changes. Published releases are immutable.
 
-Approved game artifacts linked to seeded editions can be selected by `ncade-pilot --action plan` when no local binding is supplied. Saves, firmware and research observations are excluded from game acquisition. Before installation, configure the download hostname through the existing local setup guide; redirects also need approved hosts. The core continues to verify file size/hash and enforce adapter formats. Archived game containers still need a supported playable image; metadata insertion does not add extraction support.
+Supported console/emulator pairs are ps1/duckstation, ps2/pcsx2,
+gamecube/dolphin, wii/dolphin and switch/eden, with the platform and emulator
+release present in the catalog. RPCS3 folder games continue to use local references.
+
+Game archives support `.7z`, `.rar`, `.tar.gz`, `.tgz` and `.tagz`.
+Use `format: "tgz"` for tar+gzip (the API also normalizes `tar.gz` and
+`tagz`). The cabinet measures the one supported image, checks available space,
+extracts and hashes it, then removes the temporary archive. No ISO conversion is
+performed. Before the image is inspected, a plan's `requiredBytes` is a lower
+bound and `unmeasuredArchives` identifies the remaining size measurements.
+
+Other artifact kinds retain the generic metadata request: `kind`, `bytes`,
+`url`, `sha256`, `format`, optional `installedBytes`, and optional
+`editionId` plus `filename`. No legal-evidence fields are accepted. Emulator
+releases still use `ncade-catalog --action publish` to validate their manifests.
+
+Success returns **201** with the artifact, resolved metadata, edition ID, suite
+release and a Location header. Input errors return **400**, authentication errors
+**401**, missing catalog records **404**, duplicates/conflicts **409**, oversized
+bodies **413**, and incorrect content type **415**. Drive lookup failures return
+**502**. No file bytes are uploaded through this endpoint.
 
 ## Schema cleanup
 
-Authorized builds import the [private migration bundle](private-migrations.md) first. Fresh databases use `ncade-migrate --database postgres` (migrations 001–005). For an existing manually provisioned foundation, back up first and run:
+Authorized builds import the [private migration bundle](private-migrations.md) first. Fresh databases use `ncade-migrate --database postgres` (migrations 001–006). For an existing manually provisioned foundation, back up first and run:
 
 ```powershell
 ./artifacts/bin/ncade-migrate.exe --database postgres --cleanup-catalog
@@ -82,4 +108,4 @@ The cleanup uses a transaction, advisory lock, lock timeout and explicit table d
 
 Back up with PostgreSQL's custom format and validate the archive before applying changes. Restore first to a separate database when recovering, then validate catalog data and grants before switching the service. PostgreSQL documents the supported archive/restore formats in [pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html).
 
-Checks: `scripts/Test.ps1` covers the Go build, vet, unit tests and .NET/IPC/desktop integration; `scripts/Test-Postgres.ps1` covers fresh and legacy migrations, rollback on unexpected dependencies, checksum validation, retained catalog data, publication, approved-download planning and artifact API transactions.
+Checks: `scripts/Test.ps1` covers the Go build, vet, unit tests and .NET/IPC/desktop integration; `scripts/Test-Postgres.ps1` covers fresh and legacy migrations, rollback on unexpected dependencies, checksum validation, retained catalog data, publication, admin-submitted download planning and artifact API transactions.

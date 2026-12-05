@@ -94,7 +94,7 @@ func TestPostgresCleanupMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := CleanupCatalog(ctx, db)
-	if err != nil || len(result.Applied) != 1 {
+	if err != nil || len(result.Applied) != 2 {
 		t.Fatal(result, err)
 	}
 	result, err = Migrate(ctx, db, "postgres")

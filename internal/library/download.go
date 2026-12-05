@@ -80,8 +80,13 @@ func supportedExtension(filename string) (string, error) {
 	}
 	return "", fail("unsupported_format", "unsupported game file; use a self-contained image or a referenced PS3 boot file")
 }
-func artifactName(e Entry) string { return e.SHA256 + strings.ToLower(filepath.Ext(e.Filename)) }
-func contentName(e Entry) string  { return "content/" + artifactName(e) }
+func artifactName(e Entry) string {
+	if format := gameArchiveFormat(e.Filename); format != "" {
+		return e.SHA256 + format
+	}
+	return e.SHA256 + strings.ToLower(filepath.Ext(e.Filename))
+}
+func contentName(e Entry) string { return "content/" + artifactName(e) }
 func hashStream(ctx context.Context, r io.Reader, w io.Writer, limit int64, spaceCheck func() error) (string, int64, error) {
 	h := sha256.New()
 	buf := make([]byte, 256*1024)
@@ -148,7 +153,13 @@ func verifyFile(ctx context.Context, path, hash string, size int64) error {
 	return nil
 }
 func (m *Manager) acquire(ctx context.Context, setup Setup, root *os.Root, e Entry, operation string) error {
-	name := contentName(e)
+	if gameArchiveFormat(e.Filename) != "" {
+		return m.acquireArchive(ctx, setup, root, e, operation)
+	}
+	return m.acquireFile(ctx, setup, root, e, operation, contentName(e))
+}
+
+func (m *Manager) acquireFile(ctx context.Context, setup Setup, root *os.Root, e Entry, operation, name string) error {
 	if info, err := root.Lstat(name); err == nil {
 		if !info.Mode().IsRegular() {
 			return fail("unsafe_path", "managed content is not a regular file")
