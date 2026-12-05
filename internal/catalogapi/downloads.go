@@ -108,7 +108,7 @@ func mountDownloads(admin *http.ServeMux, store artifactStore, o DownloadOptions
 		}
 		respond(w, 200, map[string]any{"fileId": f.ID, "filename": f.Name, "bytes": f.Size, "sha256": f.SHA256, "url": "https://drive.google.com/file/d/" + f.ID + "/view"})
 	})
-	admin.HandleFunc("POST /v1/admin/artifacts/{id}/download-ticket", func(w http.ResponseWriter, r *http.Request) {
+	ticketHandler := func(w http.ResponseWriter, r *http.Request) {
 		if o.Drive == nil {
 			problem(w, 503, "Drive downloads are not configured")
 			return
@@ -144,7 +144,9 @@ func mountDownloads(admin *http.ServeMux, store artifactStore, o DownloadOptions
 		expires := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second)
 		ticket := o.sign(downloadClaims{a.ID, fileID, a.SHA256, a.Bytes, expires.Unix()})
 		respond(w, 200, map[string]any{"url": strings.TrimRight(o.PublicURL, "/") + "/v1/downloads/artifacts/" + a.ID + "?ticket=" + ticket, "expiresAt": expires, "bytes": a.Bytes, "sha256": a.SHA256})
-	})
+	}
+	admin.HandleFunc("POST /v1/admin/artifacts/{id}/download-ticket", ticketHandler)
+	admin.HandleFunc("POST /v1/operator/artifacts/{id}/download-ticket", ticketHandler)
 
 	downloads := http.NewServeMux()
 	slots := make(chan struct{}, 4)

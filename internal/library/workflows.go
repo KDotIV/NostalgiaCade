@@ -14,6 +14,9 @@ import (
 )
 
 func (m *Manager) validateEntry(ctx context.Context, s Setup, e Entry, reference ...bool) error {
+	if err := e.Metadata.Validate(); err != nil {
+		return fail("invalid_metadata", "%s", err)
+	}
 	if !identifier.MatchString(e.ID) || strings.TrimSpace(e.Title) == "" || len(e.Title) > 200 || !digest.MatchString(e.SHA256) || e.Bytes <= 0 || e.Bytes > 128*1024*1024*1024 {
 		return fail("invalid_entry", "entry requires an ID, title, SHA-256 and a size between 1 byte and 128 GiB")
 	}
@@ -234,8 +237,12 @@ func insertGame(ctx context.Context, tx *sql.Tx, id, genre, scope, ownership, pa
 	if artifactID != "" {
 		aid = artifactID
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO local_games(id,title,content_path,ownership,genre_id,emulator_id,sha256,size_bytes,artifact_id,scope)
-      VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, id, e.Title, path, ownership, genre, e.EmulatorID, e.SHA256, e.Bytes, aid, scope)
+	metadata, err := json.Marshal(e.Metadata)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO local_games(id,title,content_path,ownership,genre_id,emulator_id,sha256,size_bytes,artifact_id,scope,metadata_json)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET metadata_json=excluded.metadata_json`, id, e.Title, path, ownership, genre, e.EmulatorID, e.SHA256, e.Bytes, aid, scope, string(metadata))
 	return err
 }
 func (m *Manager) runImport(ctx context.Context, id string, r ImportRequest) error {

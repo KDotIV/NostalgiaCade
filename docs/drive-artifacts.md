@@ -76,8 +76,10 @@ invalidates its ticket. This uses existing App Service bandwidth.
 ## Suite installation
 
 The trusted `ncade-pilot` operator resolves selected Drive artifacts while building
-a suite plan. Set `NCADE_CATALOG_API_URL` and `NCADE_CATALOG_API_TOKEN` in that
-operator process, or let the Windows script load the existing encrypted token:
+a suite plan. It automatically loads the Windows operator connection enrolled by
+`ncade api configure` or the onboarding wizard. Paired `NCADE_CATALOG_API_URL` and
+`NCADE_CATALOG_API_TOKEN` values can override it for automation. The optional
+Windows wrapper still supports explicit local/Azure credentials:
 
 ```powershell
 # Use the existing root and preserve any other required download hosts.
@@ -89,10 +91,10 @@ operator process, or let the Windows script load the existing encrypted token:
 ```
 
 `-ApiTarget Local` uses local credentials; the default `Environment` uses injected
-values. Only scoped URLs enter the manifest. Go and C# launchers remove server
+values, or the saved connection when neither is set. Only scoped URLs enter the manifest. Go and C# launchers remove server
 credentials from child core/emulator environments. Existing direct downloads and
 local imports are unchanged. Build a fresh plan to renew expired links; the demo
-does not add unattended cabinet login. Firmware/save artifacts can be downloaded
+uses a saved operator key rather than an unattended identity login. Firmware/save artifacts can be downloaded
 by ID, while suite selection continues to select approved game artifacts only.
 
 See Google's documentation for [binary downloads and byte ranges](https://developers.google.com/workspace/drive/api/guides/manage-downloads)

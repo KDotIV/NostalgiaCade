@@ -11,7 +11,11 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly CoreSession _session;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly bool _allowAutomaticSetup;
+    private readonly Func<string, bool, CancellationToken, Task> _adminConsole;
     private bool _setupAttempted;
+    private long _libraryRevision = -1;
+    private DateTimeOffset _lastLibraryRefresh;
+    private readonly Dictionary<string, GameCard> _cards = [];
     private LocalGame[] _allGames = [];
     private PlaySession? _currentSession;
     private LocalGame? _pendingGame;
@@ -30,8 +34,6 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(PlayCommand)), NotifyCanExecuteChangedFor(nameof(StopGameCommand))] private bool _isPlaying;
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(PlayCommand))] private LocalGame? _selectedGame;
     [ObservableProperty] private string _sessionDescription = "No game running";
-    [ObservableProperty] private bool _showLibrary = true;
-    [ObservableProperty] private bool _showSystem;
     [ObservableProperty] private Genre? _selectedGenre;
     [ObservableProperty] private string _coreVersion = "—";
     [ObservableProperty] private string _databaseVersion = "—";
@@ -42,31 +44,71 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(PlayCommand)), NotifyCanExecuteChangedFor(nameof(ChangeGameCommand)), NotifyCanExecuteChangedFor(nameof(StopGameCommand))] private bool _isStopping;
     [ObservableProperty] private bool _showSwitchConfirmation;
     [ObservableProperty] private string _switchDescription = "";
+    [ObservableProperty] private bool _isAdminConsoleOpen;
+    [ObservableProperty] private bool _isLaunching;
     public int RunningProcessId => _currentSession?.State == "running" && _currentSession.Purpose == "game" ? _currentSession.Pid : 0;
 
     public MainViewModel() : this(new CoreSession(
         Environment.GetEnvironmentVariable("NCADE_DATA_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NostalgiaCade"),
-        Environment.GetEnvironmentVariable("NCADE_CORE_PATH") ?? Path.Combine(AppContext.BaseDirectory, "core", "ncade-core.exe"))) { _allowAutomaticSetup = true; }
+        Environment.GetEnvironmentVariable("NCADE_CORE_PATH") ?? Path.Combine(AppContext.BaseDirectory, "core", "ncade-core.exe")), automaticSetup: true) { }
 
-    public MainViewModel(CoreSession session) => _session = session;
+    public MainViewModel(CoreSession session, Func<string, bool, CancellationToken, Task>? adminConsole = null, bool automaticSetup = false)
+    { _session = session; _adminConsole = adminConsole ?? RunAdminConsoleAsync; _allowAutomaticSetup = automaticSetup; }
     public string DataDirectory => _session.DataDirectory;
-    public string SelectedGenreName => SelectedGenre?.Name ?? "Your next collection";
+    public string SelectedGenreName => SelectedGenre?.Name ?? "Your cabinet";
+    public string SuiteTitle => SelectedGenre is null ? "NCADE LIBRARY" : $"{SelectedGenre.Name.ToUpperInvariant()} SUITE";
     public bool HasGames => Games.Count > 0;
     public bool EmptyLibrary => !HasGames;
-    partial void OnSelectedGenreChanged(Genre? value) { OnPropertyChanged(nameof(SelectedGenreName)); FilterGames(); }
+    public GameCard? SelectedCard => SelectedGame is { } game ? _cards.GetValueOrDefault(game.Id) : null;
+    public GameCard? PreviousCard => AdjacentCard(-1);
+    public GameCard? NextCard => Games.Count > 2 ? AdjacentCard(1) : null;
+    public bool HasPreviousCard => PreviousCard is not null;
+    public bool HasNextCard => NextCard is not null;
+    public string PositionLabel => SelectedGame is null ? "00 / 00" : $"{Games.IndexOf(SelectedGame) + 1:00} / {Games.Count:00}";
+    public double SelectionProgress => SelectedGame is null ? 0 : 100.0 * (Games.IndexOf(SelectedGame) + 1) / Games.Count;
+    public bool CanStart => !IsLaunching && !IsAdminConsoleOpen && (CanPlay() || CanChangeGame() || CanResumeSelected());
+    public string StartLabel => CanStart ? "START" : "UNAVAILABLE";
+    public string EmptyTitle => IsConnected ? "NO GAMES AVAILABLE" : "CONNECTING TO CABINET";
+    public string EmptyMessage => IsAdminConsoleOpen ? "Cabinet setup is open in the administrator terminal." :
+        SetupRequired ? "This cabinet is awaiting its first suite." : "The cabinet operator is preparing this collection.";
+    private GameCard? AdjacentCard(int offset) => Games.Count > 1 && SelectedGame is { } game
+        ? _cards.GetValueOrDefault(Games[(Games.IndexOf(game) + offset + Games.Count) % Games.Count].Id) : null;
+    partial void OnSelectedGenreChanged(Genre? value) { OnPropertyChanged(nameof(SelectedGenreName)); OnPropertyChanged(nameof(SuiteTitle)); FilterGames(); }
     private void FilterGames()
     {
         var selectedId = SelectedGame?.Id;
         Games.Clear();
-        foreach (var game in _allGames.Where(g => g.GenreId == SelectedGenre?.Id)) Games.Add(game);
+        foreach (var game in _allGames.Where(g => SelectedGenre is null || g.GenreId == SelectedGenre.Id)) Games.Add(game);
         SelectedGame = Games.FirstOrDefault(g => g.Id == selectedId) ?? Games.FirstOrDefault();
         OnPropertyChanged(nameof(HasGames)); OnPropertyChanged(nameof(EmptyLibrary));
+        NotifySelection();
     }
-
-    [RelayCommand]
-    private void OpenLibrary() { ShowLibrary = true; ShowSystem = false; }
-    [RelayCommand]
-    private void OpenSystem() { ShowLibrary = false; ShowSystem = true; }
+    private void NotifySelection()
+    {
+        foreach (var name in new[] { nameof(SelectedCard), nameof(PreviousCard), nameof(NextCard), nameof(HasPreviousCard), nameof(HasNextCard), nameof(PositionLabel), nameof(SelectionProgress) }) OnPropertyChanged(name);
+        PreviousGameCommand.NotifyCanExecuteChanged(); NextGameCommand.NotifyCanExecuteChanged(); NotifyStart();
+        var visible = new[] { SelectedCard, PreviousCard, NextCard }.OfType<GameCard>().ToHashSet();
+        foreach (var card in _cards.Values) { if (visible.Contains(card)) _ = card.LoadArtworkAsync(DataDirectory, _lifetime.Token); else card.UnloadArtwork(); }
+    }
+    private void NotifyStart() { OnPropertyChanged(nameof(CanStart)); OnPropertyChanged(nameof(StartLabel)); StartGameCommand.NotifyCanExecuteChanged(); }
+    private bool CanBrowse() => Games.Count > 1 && !ShowSwitchConfirmation;
+    [RelayCommand(CanExecute = nameof(CanBrowse))] private void PreviousGame() => Browse(-1);
+    [RelayCommand(CanExecute = nameof(CanBrowse))] private void NextGame() => Browse(1);
+    private void Browse(int offset) { if (!CanBrowse()) return; var index = SelectedGame is { } game ? Games.IndexOf(game) : 0; SelectedGame = Games[(index + offset + Games.Count) % Games.Count]; }
+    private bool CanResumeSelected() => IsConnected && IsPlaying && !IsStopping && _currentSession?.Purpose == "game" && SelectedGame?.Id == _currentSession.GameId;
+    [RelayCommand(CanExecute = nameof(CanStart))]
+    private async Task StartGameAsync()
+    {
+        if (CanResumeSelected()) { ResumeGame(); return; }
+        if (CanChangeGame()) { ChangeGame(); return; }
+        if (CanPlay()) await PlayCommand.ExecuteAsync(null);
+    }
+    partial void OnIsConnectedChanged(bool value) { ChangeGameCommand.NotifyCanExecuteChanged(); NotifyStart(); OnPropertyChanged(nameof(EmptyTitle)); }
+    partial void OnSetupRequiredChanged(bool value) { NotifyStart(); OnPropertyChanged(nameof(EmptyMessage)); }
+    partial void OnIsStoppingChanged(bool value) => NotifyStart();
+    partial void OnIsLaunchingChanged(bool value) => NotifyStart();
+    partial void OnIsAdminConsoleOpenChanged(bool value) { NotifyStart(); OnPropertyChanged(nameof(EmptyMessage)); }
+    partial void OnShowSwitchConfirmationChanged(bool value) { PreviousGameCommand.NotifyCanExecuteChanged(); NextGameCommand.NotifyCanExecuteChanged(); }
 
     [RelayCommand]
     private async Task RefreshAsync()
@@ -79,23 +121,34 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
             var status = await connection.CallAsync<CoreStatus>("system.status", cancellationToken: _lifetime.Token);
             var genres = await connection.CallAsync<Genre[]>("catalog.genres", cancellationToken: _lifetime.Token);
             _allGames = await connection.CallAsync<LocalGame[]>("library.games", cancellationToken: _lifetime.Token);
-            var selectedId = SelectedGenre?.Id;
+            var previousCards = new Dictionary<string, GameCard>(_cards);
+            _cards.Clear();
+            foreach (var game in _allGames) {
+                if (previousCards.Remove(game.Id, out var card) && card.Matches(game)) _cards[game.Id] = card;
+                else { card?.Dispose(); _cards[game.Id] = new GameCard(game); }
+            }
+            foreach (var card in previousCards.Values) card.Dispose();
+            var selectedId = status.ActiveGenreId;
+            if (string.IsNullOrEmpty(selectedId)) selectedId = _allGames.FirstOrDefault()?.GenreId;
             Genres.Clear();
             foreach (var genre in genres) Genres.Add(genre);
-            SelectedGenre = Genres.FirstOrDefault(g => g.Id == selectedId) ?? Genres.FirstOrDefault();
+            SelectedGenre = Genres.FirstOrDefault(g => g.Id == selectedId);
             CoreVersion = status.Version;
             DatabaseVersion = status.DatabaseVersion;
             Platform = status.Platform;
             LocalGameCount = status.LocalGameCount;
+            _libraryRevision = status.LibraryRevision;
+            _lastLibraryRefresh = DateTimeOffset.UtcNow;
             SetupRequired = status.SetupRequired;
             FilterGames();
             IsConnected = true;
             ConnectionStatus = "Cabinet connected";
-            await PollSessionAsync();
-            if (SetupRequired && _allowAutomaticSetup && !_setupAttempted)
+            var state = await connection.CallAsync<PlaySession>("session.status", cancellationToken: _lifetime.Token);
+            SetSession(state);
+            if ((SetupRequired || !HasGames) && _allowAutomaticSetup && !_setupAttempted)
             {
                 _setupAttempted = true;
-                await ConfigureStorageAsync();
+                await OpenAdminConsoleAsync();
             }
         }
         catch (Exception e) when (e is IOException or InvalidDataException or TimeoutException or OperationCanceledException or CoreRpcException or System.Text.Json.JsonException)
@@ -108,27 +161,35 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     }
 
     [RelayCommand]
-    private async Task ConfigureStorageAsync()
+    private async Task OpenAdminConsoleAsync()
     {
+        if (IsAdminConsoleOpen) return;
+        IsAdminConsoleOpen = true;
         try
         {
-            var executable = Path.Combine(AppContext.BaseDirectory, "core", "ncade.exe");
-            if (!File.Exists(executable)) throw new FileNotFoundException("Build the operator CLI before starting setup.");
-            var start = new ProcessStartInfo(executable) { UseShellExecute = true };
-            start.ArgumentList.Add("--data-dir"); start.ArgumentList.Add(DataDirectory);
-            start.ArgumentList.Add("setup"); start.ArgumentList.Add("--if-needed");
-            using var process = Process.Start(start) ?? throw new IOException("Could not open the setup console.");
-            await process.WaitForExitAsync(_lifetime.Token);
-            if (process.ExitCode != 0) throw new IOException("Setup was not completed. Run the storage guide again when ready.");
-            await RefreshAsync();
+            await _adminConsole(DataDirectory, SetupRequired || !HasGames, _lifetime.Token);
         }
         catch (Exception e) when (IsUserFacingFailure(e)) { ShowError(e); }
+        finally { IsAdminConsoleOpen = false; }
+        // Do not recursively enter Refresh while its initial onboarding is open.
+        if (!RefreshCommand.IsRunning && !_lifetime.IsCancellationRequested) await RefreshCommand.ExecuteAsync(null);
     }
-    partial void OnIsPlayingChanged(bool value) => ChangeGameCommand.NotifyCanExecuteChanged();
-    partial void OnSelectedGameChanged(LocalGame? value) => ChangeGameCommand.NotifyCanExecuteChanged();
-    private bool CanPlay() => IsConnected && !SetupRequired && !IsPlaying && !IsStopping && SelectedGame?.EmulatorId is { Length: > 0 };
+    private static async Task RunAdminConsoleAsync(string dataDirectory, bool onboard, CancellationToken cancellationToken)
+    {
+        var executable = Path.Combine(AppContext.BaseDirectory, "core", "ncade.exe");
+        if (!File.Exists(executable)) throw new FileNotFoundException("The cabinet administrator terminal is missing from this installation.");
+        var start = new ProcessStartInfo(executable) { UseShellExecute = true };
+        start.ArgumentList.Add("--data-dir"); start.ArgumentList.Add(dataDirectory); start.ArgumentList.Add("admin");
+        if (onboard) start.ArgumentList.Add("--onboard");
+        using var process = Process.Start(start) ?? throw new IOException("Could not open the administrator terminal.");
+        await process.WaitForExitAsync(cancellationToken);
+        if (process.ExitCode != 0) throw new IOException("Administrator setup did not complete.");
+    }
+    partial void OnIsPlayingChanged(bool value) { ChangeGameCommand.NotifyCanExecuteChanged(); NotifyStart(); }
+    partial void OnSelectedGameChanged(LocalGame? value) { ChangeGameCommand.NotifyCanExecuteChanged(); NotifySelection(); }
+    private bool CanPlay() => IsConnected && !SetupRequired && !IsPlaying && !IsStopping && !IsLaunching && SelectedGame is { Available: true };
     private bool CanStop() => IsPlaying && !IsStopping;
-    private bool CanChangeGame() => IsConnected && IsPlaying && !IsStopping && _currentSession?.Purpose == "game" && SelectedGame?.EmulatorId is { Length: > 0 } && SelectedGame.Id != _currentSession.GameId;
+    private bool CanChangeGame() => IsConnected && !SetupRequired && IsPlaying && !IsStopping && _currentSession?.Purpose == "game" && SelectedGame is { Available: true } && SelectedGame.Id != _currentSession.GameId;
     [RelayCommand(CanExecute = nameof(CanChangeGame))]
     private void ChangeGame()
     {
@@ -174,13 +235,18 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand(CanExecute = nameof(CanPlay))]
     private async Task PlayAsync()
     {
+        var selected = SelectedGame;
+        if (selected is null || !CanPlay()) return;
+        IsLaunching = true;
         try
         {
             var connection = await _session.ConnectAsync(_lifetime.Token);
-            var state = await connection.CallAsync<PlaySession>("session.launch", new { id = SelectedGame!.Id }, _lifetime.Token);
+            var state = await connection.CallAsync<PlaySession>("session.launch", new { id = selected.Id }, _lifetime.Token);
             SetSession(state); SessionDescription = "Game running"; HasError = false;
+            ResumeRequested?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception e) when (IsUserFacingFailure(e)) { ShowError(e); }
+        finally { IsLaunching = false; }
     }
     [RelayCommand(CanExecute = nameof(CanStop))]
     private async Task StopGameAsync()
@@ -195,11 +261,13 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
         RunningGenreId = IsPlaying ? _allGames.FirstOrDefault(g => g.Id == state.GameId)?.GenreId : null;
         OnPropertyChanged(nameof(RunningProcessId));
         ChangeGameCommand.NotifyCanExecuteChanged();
+        NotifyStart();
     }
     [RelayCommand]
     private async Task PollSessionAsync()
     {
-        if (!IsConnected) return;
+        if (RefreshCommand.IsRunning || IsAdminConsoleOpen) return;
+        if (!IsConnected) { await RefreshCommand.ExecuteAsync(null); return; }
         try
         {
             var connection = await _session.ConnectAsync(_lifetime.Token);
@@ -219,6 +287,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
                 {
                     var launched = await connection.CallAsync<PlaySession>("session.launch", new { id = next.Id }, _lifetime.Token);
                     SetSession(launched); SessionDescription = $"Playing {next.Title}"; HasError = false;
+                    ResumeRequested?.Invoke(this, EventArgs.Empty);
                     return;
                 }
                 if (state.ExitCode != 0) ShowError(new IOException("The emulator exited unexpectedly. Select Play when ready; no replacement was launched."));
@@ -233,6 +302,8 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
                 "running" when state.Purpose == "firmware" => "Firmware installer open",
                 "running" => "Game running", "interrupted" => "Session needs operator attention", _ => "No game running" };
             if (wasPlaying && !IsPlaying) GameEnded?.Invoke(this, EventArgs.Empty);
+            var status = await connection.CallAsync<CoreStatus>("system.status", cancellationToken: _lifetime.Token);
+            if (_libraryRevision != status.LibraryRevision || SetupRequired != status.SetupRequired || DateTimeOffset.UtcNow - _lastLibraryRefresh > TimeSpan.FromSeconds(15)) await RefreshCommand.ExecuteAsync(null);
         }
         catch (Exception e) when (IsUserFacingFailure(e)) { ClearTransition(); IsConnected = false; ShowError(e); }
     }
@@ -244,9 +315,10 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
         await _lifetime.CancelAsync();
         if (RefreshCommand.ExecutionTask is { } pending) await pending;
         ClearTransition();
-        foreach (var command in new[] { PlayCommand, StopGameCommand, PollSessionCommand, ConfigureStorageCommand, ConfirmChangeGameCommand })
+        foreach (var command in new[] { PlayCommand, StopGameCommand, PollSessionCommand, OpenAdminConsoleCommand, ConfirmChangeGameCommand, StartGameCommand })
             if (command.ExecutionTask is { } work) await work;
         await _session.DisposeAsync();
+        foreach (var card in _cards.Values) card.Dispose();
         _lifetime.Dispose();
     }
 }

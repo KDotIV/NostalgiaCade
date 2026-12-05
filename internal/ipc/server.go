@@ -35,8 +35,13 @@ type Response struct {
 }
 
 type Server struct {
-	Service  *core.Service
-	Shutdown context.CancelFunc
+	Service         *core.Service
+	Shutdown        context.CancelFunc
+	lifetimeMu      sync.Mutex
+	desktops        int
+	desktopManaged  bool
+	lastDesktopLeft time.Time
+	stopping        bool
 }
 
 func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
@@ -45,6 +50,8 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	defer func() { cancel(); clients.Wait() }()
 	stop := context.AfterFunc(ctx, func() { _ = listener.Close() })
 	defer stop()
+	clients.Add(1)
+	go func() { defer clients.Done(); s.watchDesktopLifetime(ctx) }()
 	limit := make(chan struct{}, 16)
 	for {
 		conn, err := listener.Accept()
@@ -69,8 +76,17 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	handshaken := false
+	desktop := false
+	defer func() {
+		if desktop {
+			s.releaseDesktop(false)
+		}
+	}()
 	for {
 		_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
+		if desktop {
+			_ = conn.SetReadDeadline(time.Time{})
+		} // Admin prompts may stay open; pipe closure releases crashed desktops.
 		if !handshaken {
 			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 		}
@@ -88,7 +104,29 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 		} else {
 			response.ID = req.ID
 			callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			response.Result, response.Error, shutdown = s.dispatch(callCtx, req, &handshaken)
+			if handshaken && req.Method == "system.desktop.attach" {
+				s.lifetimeMu.Lock()
+				if s.stopping {
+					response.Error = &Error{-32010, "Core is shutting down; reconnect"}
+				} else if !desktop {
+					desktop = true
+					s.desktops++
+					s.desktopManaged = true
+				}
+				s.lifetimeMu.Unlock()
+				response.Result = map[string]bool{"attached": desktop}
+				if response.Error != nil {
+					response.Result = nil
+				}
+			} else if handshaken && req.Method == "system.desktop.detach" {
+				if desktop {
+					desktop = false
+					shutdown = s.releaseDesktop(true)
+				}
+				response.Result = map[string]bool{"shutdown": shutdown}
+			} else {
+				response.Result, response.Error, shutdown = s.dispatch(callCtx, req, &handshaken)
+			}
 			cancel()
 		}
 		// Once shutdown admission is reserved, also stop if the client loses its
@@ -106,6 +144,50 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 		}
 		if shutdown && s.Shutdown != nil {
 			return
+		}
+	}
+}
+
+// Connections own desktop registrations, so crashes and reconnects cannot leak
+// registrations. CLI-only cores retain their existing explicit shutdown policy.
+func (s *Server) releaseDesktop(immediate bool) bool {
+	s.lifetimeMu.Lock()
+	defer s.lifetimeMu.Unlock()
+	s.desktops--
+	if s.desktops != 0 {
+		return false
+	}
+	s.lastDesktopLeft = time.Now()
+	return immediate && s.prepareDesktopShutdown()
+}
+
+// Called under lifetimeMu, which prevents an attach from racing idle shutdown.
+func (s *Server) prepareDesktopShutdown() bool {
+	if s.stopping || s.Shutdown == nil {
+		return false
+	}
+	if s.Service.Library != nil && s.Service.Library.PrepareShutdown() != nil {
+		return false
+	}
+	s.stopping = true
+	return true
+}
+
+func (s *Server) watchDesktopLifetime(ctx context.Context) {
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.lifetimeMu.Lock()
+			stop := s.desktopManaged && s.desktops == 0 && time.Since(s.lastDesktopLeft) >= time.Second && s.prepareDesktopShutdown()
+			s.lifetimeMu.Unlock()
+			if stop {
+				s.Shutdown()
+				return
+			}
 		}
 	}
 }
@@ -215,6 +297,12 @@ func (s *Server) libraryCall(ctx context.Context, req Request) (any, *Error, boo
 		result, err = m.ConfigureEmulator(ctx, v)
 	case "library.games":
 		result, err = m.Games(ctx)
+	case "library.metadata":
+		var v library.Manifest
+		if decodeParams(req.Params, &v) != nil {
+			return bad()
+		}
+		result, err = m.RefreshMetadata(ctx, v)
 	case "library.plan":
 		var v library.Manifest
 		if decodeParams(req.Params, &v) != nil {

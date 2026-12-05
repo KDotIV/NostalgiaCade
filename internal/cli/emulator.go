@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func addEmulatorOnboarding(parent *cobra.Command, ctx context.Context, runtime runtimeClient, out io.Writer, prompt func(string) (string, error), call func(string, any) error, submit func(library.Request) error) {
+func addEmulatorOnboarding(parent *cobra.Command, ctx context.Context, runtime *runtimeClient, out io.Writer, prompt func(string) (string, error), call func(string, any) error, submit func(library.Request) error) {
 	var id, kind, path, pup string
 	var apply bool
 	status := &cobra.Command{Use: "status", Short: "Show profile paths and missing BIOS/firmware prerequisites", RunE: func(*cobra.Command, []string) error { return call("emulators.profile", library.ProfileRequest{ID: id}) }}

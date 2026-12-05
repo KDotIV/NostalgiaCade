@@ -9,14 +9,72 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/KdotIV/NostalgiaCade/internal/database"
+	"github.com/KdotIV/NostalgiaCade/internal/emucatalog"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
 const testToken = "test-only-admin-token-12345678901234567890"
+
+func TestOperatorAccessIsLimitedToCatalogAndDownloadTickets(t *testing.T) {
+	operator := strings.Repeat("o", 64)
+	s := &downloadStore{artifact: Artifact{ID: "00000000-0000-0000-0000-000000000001", PermissionStatus: "approved", ArtifactInput: ArtifactInput{Kind: "firmware", Bytes: 4, URL: "https://drive.google.com/file/d/file_123456789/view", SHA256: strings.Repeat("a", 64), Format: "bin"}}}
+	d := &fakeDrive{size: 4, checksum: s.artifact.SHA256}
+	h, err := newHandler(nil, s, Config{AdminToken: testToken, AdminSubject: "admin", OperatorToken: operator}, DownloadOptions{d, "https://api.example.org", strings.Repeat("s", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		method, path, token string
+		status              int
+	}{
+		{"GET", "/v1/catalog/artifacts/" + s.artifact.ID, operator, 200},
+		{"POST", "/v1/operator/artifacts/" + s.artifact.ID + "/download-ticket", operator, 200},
+		{"POST", "/v1/operator/artifacts/" + s.artifact.ID + "/download-ticket", testToken, 200},
+		{"POST", "/v1/operator/artifacts/" + s.artifact.ID + "/download-ticket", "", 401},
+		{"POST", "/v1/admin/artifacts", operator, 403},
+		{"POST", "/v1/admin/emulators/refresh", operator, 403},
+		{"GET", "/v1/admin/drive/files/file_123456789", operator, 403},
+		{"POST", "/v1/admin/artifacts/" + s.artifact.ID + "/download-ticket", operator, 403},
+		{"DELETE", "/v1/catalog/artifacts/" + s.artifact.ID, operator, 403},
+		{"POST", "/v1/operator/unknown", operator, 403},
+	} {
+		t.Run(tc.method+tc.path+fmt.Sprint(tc.status), func(t *testing.T) {
+			before := s.calls
+			r := httptest.NewRequest(tc.method, tc.path, nil)
+			r.Header.Set("Authorization", "Bearer "+tc.token)
+			r.Header.Set("X-Role", "Sengoku-Admin")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.status {
+				t.Fatalf("status %d, want %d", w.Code, tc.status)
+			}
+			if tc.status >= 400 && s.calls != before {
+				t.Fatal("denied request reached artifact store")
+			}
+		})
+	}
+	for _, token := range []string{"short", testToken, strings.Repeat("a", 32) + "\n"} {
+		if (Config{AdminToken: testToken, AdminSubject: "admin", OperatorToken: token}).Validate() == nil {
+			t.Fatal("accepted unsafe operator token")
+		}
+	}
+	h, err = newHandler(nil, s, Config{AdminToken: testToken, AdminSubject: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "/v1/catalog/artifacts/"+s.artifact.ID, nil)
+	r.Header.Set("Authorization", "Bearer "+operator)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 401 {
+		t.Fatal("operator role enabled without a configured key")
+	}
+}
 
 type fakeStore struct {
 	calls   int
@@ -83,7 +141,7 @@ func TestArtifactAuthenticationAndValidation(t *testing.T) {
 		status int
 	}{{ErrConflict, 409}, {ErrNotFound, 404}, {fmt.Errorf("password=secret database detail"), 500}} {
 		store := &fakeStore{err: tc.err}
-		h, _ := newHandler(nil, store, Config{testToken, "admin"})
+		h, _ := newHandler(nil, store, Config{AdminToken: testToken, AdminSubject: "admin"})
 		r := httptest.NewRequest("POST", "/v1/admin/artifacts", strings.NewReader(string(good)))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", "Bearer "+testToken)
@@ -126,7 +184,7 @@ func TestMinimalGameArtifactRequest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &fakeStore{}
 			d := &fakeDrive{size: 4, checksum: strings.Repeat("a", 64), name: "game.7z"}
-			h, err := newHandler(nil, s, Config{testToken, "admin"}, DownloadOptions{d, "https://api.example.org", strings.Repeat("s", 64)})
+			h, err := newHandler(nil, s, Config{AdminToken: testToken, AdminSubject: "admin"}, DownloadOptions{d, "https://api.example.org", strings.Repeat("s", 64)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -197,8 +255,36 @@ func TestPostgresArtifacts(t *testing.T) {
 	if err = db.QueryRow(`SELECT count(*) FROM catalog.artifact_sources WHERE artifact_id=$1`, a.ID).Scan(&after); err != nil || after != 1 {
 		t.Fatal("duplicate source", err)
 	}
-	h, _ := NewHandler(db, Config{testToken, "admin"})
-	for _, path := range []string{"/v1/catalog/emulators", "/v1/catalog/genres", "/v1/catalog/suites", "/v1/catalog/games?genre=platform", "/v1/catalog/emulators/pcsx2/onboarding", "/v1/catalog/artifacts/" + a.ID} {
+	h, _ := NewHandler(db, Config{AdminToken: testToken, AdminSubject: "admin"})
+	// Persist all five provider releases without live upstream calls in CI,
+	// then verify PostgreSQL is the exported authority and reads reuse the cache.
+	var refreshCalls atomic.Int32
+	emulators := &emulatorCatalog{db: db, client: releaseFixtureClient(t, releaseFixtures(), func(string) { refreshCalls.Add(1) })}
+	for i := 0; i < 2; i++ {
+		if _, err = emulators.get(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if refreshCalls.Load() != 7 {
+		t.Fatal("release refresh was not cached", refreshCalls.Load())
+	}
+	published, err := emucatalog.Export(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectedVersions := map[string]string{"duckstation": "rolling-20261205-010000-123", "pcsx2": "v2.9.0", "dolphin": "2612", "rpcs3": "0.0.44-20691", "eden": "v0.3.0"}
+	for _, p := range published.Packages {
+		if p.Version != expectedVersions[p.Slug] {
+			t.Fatal("API did not persist provider release", p.Slug, p.Version)
+		}
+	}
+	if _, err = emulators.get(ctx, true); err != nil {
+		t.Fatal("forced refresh failed", err)
+	}
+	if refreshCalls.Load() != 12 {
+		t.Fatal("forced refresh did not recheck five feeds or redownloaded unchanged archives", refreshCalls.Load())
+	}
+	for _, path := range []string{"/v1/catalog/genres", "/v1/catalog/suites", "/v1/catalog/games?genre=platform", "/v1/catalog/emulators/pcsx2/onboarding", "/v1/catalog/artifacts/" + a.ID} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Header.Set("Authorization", "Bearer "+testToken)
 		w := httptest.NewRecorder()

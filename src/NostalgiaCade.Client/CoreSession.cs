@@ -13,6 +13,8 @@ public sealed class CoreSession(string dataDirectory, string executablePath) : I
     private int? _connectedProcessId;
     private CoreConnection? _connection;
     private string? _startupError;
+    private bool _desktopAttached;
+    private bool _disposed;
 
     public string DataDirectory { get; } = Path.GetFullPath(dataDirectory);
 
@@ -21,6 +23,7 @@ public sealed class CoreSession(string dataDirectory, string executablePath) : I
         await _connectGate.WaitAsync(cancellationToken);
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (_connection is not null)
             {
                 try { await _connection.CallAsync<CoreStatus>("system.status", cancellationToken: cancellationToken); return _connection; }
@@ -47,6 +50,7 @@ public sealed class CoreSession(string dataDirectory, string executablePath) : I
                 start.Environment.Remove("NCADE_DRIVE_SERVICE_ACCOUNT_JSON");
                 start.Environment.Remove("NCADE_DOWNLOAD_SIGNING_KEY");
                 start.Environment.Remove("NCADE_CATALOG_API_TOKEN");
+                start.Environment.Remove("NCADE_OPERATOR_TOKEN");
                 start.ArgumentList.Add(DataDirectory);
                 _startupError = null;
                 _ownedProcess = new Process { StartInfo = start };
@@ -83,6 +87,13 @@ public sealed class CoreSession(string dataDirectory, string executablePath) : I
             if (endpoint.ProtocolVersion != CoreConnection.ProtocolVersion)
                 throw new CoreRpcException(-32001, "A different core version is running. Close it before updating the desktop.");
             var connection = await CoreConnection.ConnectAsync(endpoint.PipeName, cancellationToken);
+            try
+            {
+                await connection.CallAsync<JsonElement>("system.desktop.attach", cancellationToken: cancellationToken);
+                _desktopAttached = true;
+            }
+            catch (CoreRpcException e) when (e.Code == -32601) { _desktopAttached = false; } // Older core: retain ownership-based shutdown.
+            catch { await connection.DisposeAsync(); throw; }
             _connectedProcessId = endpoint.ProcessId;
             return connection;
         }
@@ -93,20 +104,50 @@ public sealed class CoreSession(string dataDirectory, string executablePath) : I
 
     public async ValueTask DisposeAsync()
     {
-        if (_ownedProcess is { HasExited: false } && _connectedProcessId == _ownedProcess.Id && _connection is not null)
+        await _connectGate.WaitAsync();
+        try
         {
-            var canWait = true;
-            try { await _connection.CallAsync<JsonElement>("system.shutdown"); }
-            catch (CoreRpcException) { canWait = false; } // Busy: keep the game/operation alive.
-            catch (Exception e) when (IsConnectionFailure(e)) { } // It may already be exiting.
-            if (canWait)
+            if (_disposed) return;
+            _disposed = true;
+            var canWait = false;
+            // This handle is used only to await exit, never to terminate a PID
+            // read from discovery. The core decides whether it is safe to stop.
+            Process? connected = null;
+            if (_connectedProcessId is { } pid)
             {
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-                try { await _ownedProcess.WaitForExitAsync(timeout.Token); }
-                catch (OperationCanceledException) { /* Leave a recoverable core, never kill an emulator tree. */ }
+                try { connected = Process.GetProcessById(pid); }
+                catch (ArgumentException) { }
             }
+            try
+            {
+                if (_connection is not null)
+                {
+                    try
+                    {
+                        if (_desktopAttached)
+                        {
+                            var result = await _connection.CallAsync<JsonElement>("system.desktop.detach");
+                            canWait = result.GetProperty("shutdown").GetBoolean();
+                        }
+                        else if (_ownedProcess is { HasExited: false } && _connectedProcessId == _ownedProcess.Id)
+                        {
+                            await _connection.CallAsync<JsonElement>("system.shutdown");
+                            canWait = true;
+                        }
+                    }
+                    catch (CoreRpcException) { } // Keep active games/operations alive.
+                    catch (Exception e) when (IsConnectionFailure(e)) { canWait = _desktopAttached; }
+                    finally { await _connection.DisposeAsync(); }
+                }
+                if (canWait && connected is not null)
+                {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                    try { await connected.WaitForExitAsync(timeout.Token); }
+                    catch (Exception e) when (e is OperationCanceledException or InvalidOperationException) { }
+                }
+            }
+            finally { connected?.Dispose(); _ownedProcess?.Dispose(); }
         }
-        if (_connection is not null) await _connection.DisposeAsync();
-        _ownedProcess?.Dispose();
+        finally { _connectGate.Release(); }
     }
 }

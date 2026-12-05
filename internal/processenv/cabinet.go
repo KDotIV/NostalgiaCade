@@ -9,7 +9,7 @@ func Cabinet(environment []string) []string {
 	for _, entry := range environment {
 		name, _, _ := strings.Cut(entry, "=")
 		switch strings.ToUpper(name) {
-		case "NCADE_POSTGRES_DSN", "NCADE_TEST_POSTGRES_DSN", "NCADE_ADMIN_TOKEN", "NCADE_ADMIN_SUBJECT", "NCADE_DRIVE_SERVICE_ACCOUNT_JSON", "NCADE_DOWNLOAD_SIGNING_KEY", "NCADE_CATALOG_API_TOKEN":
+		case "NCADE_POSTGRES_DSN", "NCADE_TEST_POSTGRES_DSN", "NCADE_ADMIN_TOKEN", "NCADE_ADMIN_SUBJECT", "NCADE_DRIVE_SERVICE_ACCOUNT_JSON", "NCADE_DOWNLOAD_SIGNING_KEY", "NCADE_CATALOG_API_TOKEN", "NCADE_OPERATOR_TOKEN":
 			continue
 		}
 		result = append(result, entry)

@@ -6,7 +6,7 @@ import (
 )
 
 func TestCabinetRemovesServerCredentials(t *testing.T) {
-	names := []string{"NCADE_POSTGRES_DSN", "NCADE_TEST_POSTGRES_DSN", "NCADE_ADMIN_TOKEN", "NCADE_ADMIN_SUBJECT", "NCADE_DRIVE_SERVICE_ACCOUNT_JSON", "NCADE_DOWNLOAD_SIGNING_KEY", "NCADE_CATALOG_API_TOKEN"}
+	names := []string{"NCADE_POSTGRES_DSN", "NCADE_TEST_POSTGRES_DSN", "NCADE_ADMIN_TOKEN", "NCADE_ADMIN_SUBJECT", "NCADE_DRIVE_SERVICE_ACCOUNT_JSON", "NCADE_DOWNLOAD_SIGNING_KEY", "NCADE_CATALOG_API_TOKEN", "NCADE_OPERATOR_TOKEN"}
 	env := []string{"PATH=tools", "NCADE_DATA_DIR=cabinet"}
 	for _, name := range names {
 		env = append(env, strings.ToLower(name)+"=secret")

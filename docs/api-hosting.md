@@ -42,6 +42,7 @@ service accepts no secret command-line flags.
 | `NCADE_POSTGRES_DSN` | Required pgx PostgreSQL connection; Azure requires `sslmode=verify-full` |
 | `NCADE_ADMIN_TOKEN` | Required bearer secret, at least 32 characters; prefer 32 random bytes |
 | `NCADE_ADMIN_SUBJECT` | Required audit identity, e.g. `Sengoku-Admin` |
+| `NCADE_OPERATOR_TOKEN` | Optional separate random secret, at least 32 characters; grants catalog reads and download tickets only |
 | `NCADE_API_LISTEN` | `127.0.0.1:8090` for native local execution |
 | `NCADE_API_TLS_CERT`, `NCADE_API_TLS_KEY` | Paired PEM paths for direct TLS |
 | `NCADE_API_BEHIND_TLS_PROXY` | `false`; enable only behind a controlled TLS-terminating ingress |
@@ -51,6 +52,14 @@ Proxy mode requires `X-Forwarded-Proto: https` for catalog requests; isolate its
 container port from direct clients. The header alone is not proof of TLS when a
 client can bypass ingress. Remote configurations also verify the database TLS
 certificate. Health probes are anonymous and expose only status, not SQL errors.
+
+Use a different operator secret from the admin and download-signing keys. The
+same setting works locally, in containers and in Azure App Service configuration.
+With no operator secret configured, operator authentication is disabled. The local
+`Manage-CatalogApi.ps1 -Action Configure` provisions a separate operator key;
+`-Action CopyToken -Role Operator` copies it for one-time cabinet enrollment and
+`-Action RotateToken -Role Operator` replaces it. Configure preserves existing keys.
+Neither configuring credentials nor starting the desktop creates an API service.
 
 ## Azure App Service on an existing Windows plan
 
@@ -99,7 +108,7 @@ az webapp deploy --subscription <subscription-id> --resource-group <existing-gro
 The ZIP contains only `ncade-api.exe` and `web.config`. IIS supplies its dynamic
 loopback port through the startup arguments and terminates public HTTPS through
 App Service ingress. Its request timeout uses whole-minute increments; the Go
-server retains its shorter request limits. Logs go to the app's `LogFiles`
+server retains its shorter request limits, with a two-minute deadline for emulator catalog refreshes that may need to hash new upstream packages. Logs go to the app's `LogFiles`
 directory. Keep failed-request tracing disabled when testing bearer credentials.
 
 The Azure Postman environment uses the deployed HTTPS origin and the Local Vault

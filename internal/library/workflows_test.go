@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/KdotIV/NostalgiaCade/internal/database"
+	"github.com/KdotIV/NostalgiaCade/internal/gamemetadata"
 	"io"
 	"net/http"
 	"os"
@@ -15,6 +16,60 @@ import (
 	"testing"
 	"time"
 )
+
+func TestInstalledGameRetainsEditionMetadata(t *testing.T) {
+	f := fixture(t)
+	e := entry(t, f, "metadata-game", "metadata fixture")
+	offline := false
+	e.Metadata = gamemetadata.Details{EditionID: "catalog-edition", Platform: "gamecube", Region: "USA", ReleaseDate: "2004-09-14", PlayersMin: 1, PlayersMax: 2, OnlineSupported: &offline}
+	op := submit(t, f, Request{Kind: "import", Import: &ImportRequest{Entry: e, GenreID: "racing"}})
+	if op.State != "completed" {
+		t.Fatal(op)
+	}
+	games, err := f.m.Games(context.Background())
+	if err != nil || len(games) != 1 {
+		t.Fatal(games, err)
+	}
+	if games[0].Metadata.ReleaseDate != e.Metadata.ReleaseDate || games[0].Metadata.EditionID != e.Metadata.EditionID || games[0].Metadata.OnlineSupported == nil || *games[0].Metadata.OnlineSupported {
+		t.Fatal(games[0])
+	}
+	if !games[0].Available {
+		t.Fatal("valid installed game unavailable")
+	}
+	if err = os.Remove(games[0].Path); err != nil {
+		t.Fatal(err)
+	}
+	games, err = f.m.Games(context.Background())
+	if err != nil || games[0].Available {
+		t.Fatal("missing content advertised as available", err)
+	}
+}
+
+func TestRefreshMetadataDoesNotSwitchOrAcquireGames(t *testing.T) {
+	f := fixture(t)
+	e := entry(t, f, "refresh-game", "original content")
+	if op := switchTo(t, f, "racing", e); op.State != "completed" {
+		t.Fatal(op)
+	}
+	before, _ := f.m.Games(context.Background())
+	e.Metadata = gamemetadata.Details{Platform: "gamecube", ReleaseYear: 2005}
+	manifest := Manifest{Version: 1, GenreID: "racing", Games: []Entry{e}}
+	// Even an expired/unreachable source is irrelevant to a display refresh.
+	manifest.Games[0].Source = Source{Kind: "download", URL: "https://expired.example/content"}
+	count, err := f.m.RefreshMetadata(context.Background(), manifest)
+	if err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+	after, err := f.m.Games(context.Background())
+	if err != nil || len(after) != 1 || after[0].Path != before[0].Path || after[0].SHA256 != before[0].SHA256 || after[0].Metadata.ReleaseYear != 2005 {
+		t.Fatal(after, err)
+	}
+	manifest.GenreID = "fighting"
+	count, err = f.m.RefreshMetadata(context.Background(), manifest)
+	if err != nil || count != 0 {
+		t.Fatal("changed a different suite", count, err)
+	}
+}
 
 type testLibrary struct {
 	m     *Manager

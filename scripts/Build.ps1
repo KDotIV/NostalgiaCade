@@ -3,6 +3,20 @@ param([ValidateSet('Debug','Release')][string]$Configuration = 'Debug')
 Push-Location $repoRoot
 try {
     & "$PSScriptRoot/Private-Migrations.ps1" -Action Check
+    # Windows cannot replace running executables. Fail before compiling instead
+    # of waiting through MSBuild copy retries or terminating active cabinet work.
+    $buildOutputs = @(
+        ([IO.Path]::GetFullPath((Join-Path $repoRoot 'artifacts/bin')) + [IO.Path]::DirectorySeparatorChar)
+        ([IO.Path]::GetFullPath((Join-Path $repoRoot "src/NostalgiaCade.Desktop/bin/$Configuration")) + [IO.Path]::DirectorySeparatorChar)
+    )
+    $lockedProcesses = @(Get-Process -Name ncade-core,ncade,ncade-api,ncade-catalog,ncade-pilot,ncade-migrate,NostalgiaCade.Desktop -ErrorAction SilentlyContinue | Where-Object {
+        $candidatePath = $_.Path
+        $candidatePath -and ($buildOutputs | Where-Object { $candidatePath.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) })
+    })
+    if ($lockedProcesses.Count) {
+        $details = ($lockedProcesses | ForEach-Object { "$($_.ProcessName) (PID $($_.Id))" }) -join ', '
+        throw "Build output is in use by $details. Close NCade/admin windows and finish active games or operations. For an idle leftover core, run artifacts/bin/ncade.exe --data-dir <cabinet-state-directory> shutdown, then rebuild."
+    }
     New-Item -ItemType Directory -Force -Path artifacts/bin | Out-Null
     go build -trimpath -o artifacts/bin/ncade-core.exe ./cmd/ncade-core
     if ($LASTEXITCODE) { throw 'Go core build failed.' }

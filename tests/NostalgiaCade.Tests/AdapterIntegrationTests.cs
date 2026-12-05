@@ -32,7 +32,8 @@ public class AdapterIntegrationTests
             var archivePath = Path.Combine(root, "fixture.zip");
             using (var archive = ZipFile.Open(archivePath, ZipArchiveMode.Create))
                 archive.CreateEntryFromFile(fixture, adapter + ".exe");
-            var catalog = JsonNode.Parse(await Cli("emulator", "catalog"))!;
+            var snapshotPath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(core)!, "../../internal/emucatalog/windows.json"));
+            var catalog = JsonNode.Parse(await Cli("emulator", "catalog", "--catalog", snapshotPath))!;
             var package = catalog["packages"]!.AsArray().Single(p => p!["slug"]!.GetValue<string>() == adapter)!.DeepClone();
             package["version"] = "integration-fixture";
             package["format"] = "zip";
@@ -98,6 +99,10 @@ public class AdapterIntegrationTests
         {
             using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             token = cleanup.Token;
+            // A CLI may start the core before the test first attaches a desktop.
+            // Attach for cleanup even when setup fails, then wait for its exit.
+            if (connection is null && File.Exists(Path.Combine(root, "core-endpoint.json")))
+                connection = await session.ConnectAsync(token);
             if (connection is not null)
             {
                 try { await connection.CallAsync<JsonElement>("session.stop", new { force = true }, token); } catch (Exception) { }

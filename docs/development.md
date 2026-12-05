@@ -1,6 +1,6 @@
 # Development guide
 
-Updated November 11, 2026 for local installation/play and portable API hosting. This document describes executable behavior; the other architecture documents also include future milestones. See the [operator workflow and examples](operator-cli.md).
+Updated December 5, 2026 for the mech-style player view, suite onboarding and catalog metadata delivery. This document describes executable behavior; the other architecture documents also include future milestones. See the [operator workflow and examples](operator-cli.md).
 
 ## Project map
 
@@ -13,6 +13,7 @@ Updated November 11, 2026 for local installation/play and portable API hosting. 
 | `internal/catalogapi`, `internal/postgres` | Admin catalog handlers and remote connection pooling |
 | `internal/core` | Cabinet status/catalog queries |
 | `internal/library` | Storage setup, imports/downloads, durable switching and Dolphin sessions |
+| `internal/gamemetadata` | Shared typed presentation metadata carried from catalog editions to local games |
 | `internal/cli`, `cmd/ncade` | Operator commands and first-run console guide; mutations go through IPC |
 | `internal/ipc` | Transport, framing and JSON-RPC dispatch |
 | `internal/database` | SQLite/PostgreSQL adapters and embedded migration runner |
@@ -34,13 +35,21 @@ Build produces `artifacts/bin/ncade-core.exe`, `artifacts/bin/ncade.exe`, `artif
 
 `Environment.ps1` puts dependency/build caches in ignored `.cache`, enables Go toolchain selection, and disables .NET/Avalonia build telemetry. NuGet dependencies use lock files; Go uses `go.sum`. Do not commit caches, database files, logs, binaries or secrets. Release builds use `./scripts/Build.ps1 -Configuration Release`; installer signing and size measurements remain release work.
 
+## Player view and administrator entry
+
+The Avalonia player view uses native vector frames, a three-card carousel and a right-side details panel. It displays only the active suite, with a glowing START action for available games and UNAVAILABLE otherwise. No suite picker, settings menu or controller administrator action is exposed. Game return, graceful exit and confirmed game switching remain available to players.
+
+Ctrl+Shift+F10 opens the bundled `ncade admin` terminal. Windows registers the chord globally so it also works from a running emulator; the window handles the same chord when focused. First launch on an unconfigured or empty cabinet opens `admin --onboard` once. The wizard consumes an operator-prepared manifest/pilot-plan JSON and reuses the existing setup, installation and emulator onboarding commands. It does not connect the player UI directly to PostgreSQL or distribute catalog credentials.
+
+Catalog edition details flow through the pilot manifest, SQLite's `local_games.metadata_json`, IPC and the C# contracts into `GameCard`. The existing artifact/edition relationship remains authoritative. SQLite migration 006 adds the offline snapshot; it is delivered in private bundle V3. The operator's `genre metadata` command refreshes this snapshot without reinstalling games. Optional cover images are bounded to 8 MiB each and 100 cached files; missing artwork uses native title cards. Browsing and launching remain available offline.
+
 ## Local state and process lifecycle
 
 The application-state directory defaults to `%LOCALAPPDATA%/NostalgiaCade`. Override `NCADE_DATA_DIR` for an isolated cabinet. Setup accepts either one explicit root (expanded into six content subfolders) or individual emulator/ROM/firmware/save/settings/cache paths. The state directory may be their parent or a separate location, but cannot sit inside a content folder. Setup does not move the running database or an existing library; see the [operator guide](operator-cli.md) for a new installation entirely under one root. `NCADE_CORE_PATH` can override the bundled core executable during debugging. Neither setting provides a remote connection.
 
-The core exclusively locks `core.lock`, migrates `cabinet.db`, then publishes `core-endpoint.json` containing a random pipe name, protocol version and process ID. The desktop discovers an existing core or starts its bundled copy. Its connection is serialized and each exchange has a deadline. Refresh reconnects after a failure; a killed core leaves a harmless stale endpoint which a new core replaces. Closing the desktop requests shutdown only when it connected to the process it directly launched. A second desktop attaching to that core does not stop it on close. The desktop never kills a process based on a discovery-file PID.
+The core exclusively locks `core.lock`, migrates `cabinet.db`, then publishes `core-endpoint.json` containing a random pipe name, protocol version and process ID. The desktop discovers an existing core or starts its bundled copy. Its connection is serialized and each exchange has a deadline. Refresh reconnects after a failure; a killed core leaves a harmless stale endpoint which a new core replaces. Desktop connections register with the core. Closing the last desktop requests graceful idle shutdown, regardless of which client originally started it. Closing one of several desktops keeps the shared core alive. A lost desktop pipe releases its registration; after a short reconnect grace period, an idle orphan exits automatically. Active games/operations defer shutdown until finished. CLI-only cores retain explicit shutdown. The desktop never kills a process based on a discovery-file PID.
 
-An abandoned core can remain running after a UI crash or interrupted shutdown; the next desktop reattaches. Shutdown is rejected while a mutation/game is active. CLI work continues after disconnection. Dolphin sessions survive core crashes and recover using PID plus creation time; ambiguous launches stay blocked for explicit operator reconciliation.
+The next desktop can reattach to a core retained for active work after a UI crash. Shutdown is rejected while a mutation/game is active. CLI work continues after disconnection. Dolphin sessions survive core crashes and recover using PID plus creation time; ambiguous launches stay blocked for explicit operator reconciliation.
 
 Windows named-pipe access is restricted to the current Windows user and rejects remote clients. This is a local transport boundary, not venue/operator authentication. The prototype assumes a trusted Windows login; it is not a locked-down cabinet. Future privileged device setup must use a separate narrow elevation boundary.
 
@@ -83,6 +92,6 @@ The PostgreSQL script initializes a fresh cluster under `.cache/postgres-tests/<
 
 Tests cover migration upgrade/rollback/checksums, constraints, IPC behavior, setup/import, remove-first ordering, retention, cancellation and recovery. A synthetic Win32 process tests Dolphin argument boundaries, graceful exit and reconnecting a live game after a core crash. UI checks render populated XAML using Avalonia's headless Skia backend and save previews to `artifacts/preview`. The fixture executable is built by Test.ps1 and is never bundled with the desktop.
 
-Local verification used Windows build 19045, .NET 10.0.13 and PostgreSQL 16. Physical Windows 11 cabinet, gamepad/peripheral, emulator launch/return-focus and installer tests are still required. Headless rendering does not establish those capabilities. The GitHub workflow is provided but has not been run on GitHub in this session.
+The current changes were checked with the local Go/C# build, integration tests and isolated PostgreSQL tests. Physical cabinet gamepad/peripheral, emulator focus and installer tests remain required; headless rendering does not establish those capabilities. The V3 private bundle secret is configured in GitHub, but the current local changes have not been pushed or run in GitHub Actions.
 
 Framework references: [Avalonia headless testing](https://docs.avaloniaui.net/docs/testing/setting-up-the-headless-platform), [Avalonia xUnit integration](https://docs.avaloniaui.net/docs/testing/headless-xunit), [go-winio](https://github.com/microsoft/go-winio), [pgx](https://github.com/jackc/pgx).

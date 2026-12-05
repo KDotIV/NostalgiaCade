@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/KdotIV/NostalgiaCade/internal/emucatalog"
+	"github.com/KdotIV/NostalgiaCade/internal/gamemetadata"
 	"github.com/google/uuid"
 )
 
@@ -19,13 +20,14 @@ import (
 var candidates string
 
 type Candidate struct {
-	Key        string `json:"key"`
-	Title      string `json:"title"`
-	Genre      string `json:"genre"`
-	Year       int    `json:"year"`
-	Platform   string `json:"platform"`
-	Emulator   string `json:"emulator"`
-	PlayersMax int    `json:"playersMax"`
+	Metadata   gamemetadata.Details `json:"metadata,omitempty"`
+	Key        string               `json:"key"`
+	Title      string               `json:"title"`
+	Genre      string               `json:"genre"`
+	Year       int                  `json:"year"`
+	Platform   string               `json:"platform"`
+	Emulator   string               `json:"emulator"`
+	PlayersMax int                  `json:"playersMax"`
 }
 
 var platforms = map[string][2]string{"ps1": {"PlayStation", "duckstation"}, "ps2": {"PlayStation 2", "pcsx2"}, "ps3": {"PlayStation 3", "rpcs3"}, "gamecube": {"GameCube", "dolphin"}, "wii": {"Wii", "dolphin"}}

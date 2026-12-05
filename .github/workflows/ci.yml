@@ -64,7 +64,7 @@ jobs:
       - name: Import verified private migrations
         shell: pwsh
         env:
-          NCADE_MIGRATIONS_ZIP_BASE64: ${{ secrets.NCADE_MIGRATIONS_ZIP_BASE64_V2 }}
+          NCADE_MIGRATIONS_ZIP_BASE64: ${{ secrets.NCADE_MIGRATIONS_ZIP_BASE64_V3 }}
         run: ./scripts/Private-Migrations.ps1 -Action Import
       - name: Restore locked packages
         shell: pwsh
@@ -106,7 +106,7 @@ jobs:
       - name: Import verified private migrations
         shell: pwsh
         env:
-          NCADE_MIGRATIONS_ZIP_BASE64: ${{ secrets.NCADE_MIGRATIONS_ZIP_BASE64_V2 }}
+          NCADE_MIGRATIONS_ZIP_BASE64: ${{ secrets.NCADE_MIGRATIONS_ZIP_BASE64_V3 }}
         run: ./scripts/Private-Migrations.ps1 -Action Import
       - name: Database migrations and Go race checks
         env:

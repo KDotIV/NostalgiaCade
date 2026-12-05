@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 
 namespace NostalgiaCade.Desktop;
@@ -21,7 +22,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = _viewModel;
         var sessionTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        sessionTimer.Tick += async (_, _) => { if (!_closing && !_viewModel.PollSessionCommand.IsRunning) await _viewModel.PollSessionCommand.ExecuteAsync(null); };
+        sessionTimer.Tick += async (_, _) => { if (!_closing && !_viewModel.PollSessionCommand.IsRunning && !_viewModel.RefreshCommand.IsRunning) await _viewModel.PollSessionCommand.ExecuteAsync(null); };
         _viewModel.GameEnded += (_, _) => ReturnToLibrary();
         _viewModel.ResumeRequested += (_, _) => { _libraryWindowState = WindowState; WindowState = WindowState.Minimized; };
         _viewModel.PropertyChanged += (_, args) => {
@@ -29,25 +30,34 @@ public partial class MainWindow : Window
                 _viewModel.ReturnControlHint = _cabinetInput.Configure(_controls.ForGenre(_viewModel.RunningGenreId));
             if (args.PropertyName == nameof(MainViewModel.ShowSwitchConfirmation))
                 Dispatcher.UIThread.Post(() => {
-                    if (_viewModel.ShowSwitchConfirmation) this.FindControl<Button>("ConfirmSwitchButton")?.Focus();
-                    else this.FindControl<ListBox>("GameList")?.Focus();
+                    if (_viewModel.ShowSwitchConfirmation) this.FindControl<Button>("CancelSwitchButton")?.Focus();
+                    else this.FindControl<Button>("StartButton")?.Focus();
                 });
         };
-        KeyDown += (_, args) =>
+        AddHandler(KeyDownEvent, (_, args) =>
         {
-            if (args.Key != Key.F11) return;
-            WindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState.FullScreen;
-            args.Handled = true;
-        };
+            if (args.Key == Key.F10 && args.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift)) {
+                _viewModel.OpenAdminConsoleCommand.Execute(null); args.Handled = true; return;
+            }
+            if (args.Key == Key.F11 && args.KeyModifiers == KeyModifiers.None) {
+                WindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState.FullScreen;
+                args.Handled = true; return;
+            }
+            if (args.KeyModifiers != KeyModifiers.None) return;
+            if (args.Key == Key.Escape) { NavigateLibrary(CabinetMenuAction.Back); args.Handled = true; }
+            else if (args.Key is Key.Left or Key.Right) { NavigateLibrary(args.Key == Key.Left ? CabinetMenuAction.Left : CabinetMenuAction.Right); args.Handled = true; }
+            else if (args.Key == Key.Enter && !_viewModel.ShowSwitchConfirmation && args.Source is not Button) { NavigateLibrary(CabinetMenuAction.Accept); args.Handled = true; }
+        }, RoutingStrategies.Tunnel);
         Opened += async (_, _) => {
             string? controlsError = null;
             try { _controls = CabinetControls.Load(_viewModel.DataDirectory); }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException) {
                 controlsError = $"Cabinet controls could not be loaded; default bindings are active: {e.Message}";
             }
-            _cabinetInput = new CabinetInput(this, ReturnToLibrary, () => _viewModel.RunningProcessId, NavigateLibrary);
+            _cabinetInput = new CabinetInput(this, ReturnToLibrary, () => _viewModel.RunningProcessId, NavigateLibrary, () => _viewModel.OpenAdminConsoleCommand.Execute(null));
             _viewModel.ReturnControlHint = _cabinetInput.Configure(_controls.Default);
             await _viewModel.RefreshCommand.ExecuteAsync(null);
+            this.FindControl<Button>("StartButton")?.Focus();
             if (controlsError is not null) { _viewModel.HasError = true; _viewModel.Error = controlsError; }
             if (!_closing) sessionTimer.Start();
         };
@@ -69,15 +79,14 @@ public partial class MainWindow : Window
     private void ReturnToLibrary()
     {
         if (_closing) return;
-        _viewModel.OpenLibraryCommand.Execute(null);
         if (WindowState == WindowState.Minimized) WindowState = _libraryWindowState;
         Show(); Activate();
-        this.FindControl<ListBox>("GameList")?.Focus();
+        this.FindControl<Button>("StartButton")?.Focus();
     }
 
     private void NavigateLibrary(CabinetMenuAction action)
     {
-        if (_closing || !_viewModel.ShowLibrary) return;
+        if (_closing || _viewModel.IsAdminConsoleOpen) return;
         if (action == CabinetMenuAction.Back)
         {
             if (_viewModel.ShowSwitchConfirmation || _viewModel.IsStopping) _viewModel.CancelChangeGameCommand.Execute(null);
@@ -86,24 +95,15 @@ public partial class MainWindow : Window
         }
         if (action == CabinetMenuAction.Accept)
         {
-            System.Windows.Input.ICommand command = _viewModel.ShowSwitchConfirmation ? _viewModel.ConfirmChangeGameCommand :
-                _viewModel.IsPlaying ? _viewModel.ChangeGameCommand : _viewModel.PlayCommand;
+            System.Windows.Input.ICommand command = _viewModel.ShowSwitchConfirmation ?
+                this.FindControl<Button>("ConfirmSwitchButton")!.IsFocused ? _viewModel.ConfirmChangeGameCommand : _viewModel.CancelChangeGameCommand : _viewModel.StartGameCommand;
             if (command.CanExecute(null)) command.Execute(null);
             return;
         }
-        if (_viewModel.ShowSwitchConfirmation) return;
-        if (action is CabinetMenuAction.PreviousGenre or CabinetMenuAction.NextGenre && _viewModel.Genres.Count > 0)
-        {
-            var index = _viewModel.SelectedGenre is { } genre ? _viewModel.Genres.IndexOf(genre) : 0;
-            index = Math.Clamp(index + (action == CabinetMenuAction.NextGenre ? 1 : -1), 0, _viewModel.Genres.Count - 1);
-            if (index >= 0) _viewModel.SelectedGenre = _viewModel.Genres[index];
+        if (_viewModel.ShowSwitchConfirmation) {
+            this.FindControl<Button>(action is CabinetMenuAction.Right or CabinetMenuAction.Down ? "ConfirmSwitchButton" : "CancelSwitchButton")?.Focus(); return;
         }
-        else if (_viewModel.Games.Count > 0)
-        {
-            var index = _viewModel.SelectedGame is { } game ? _viewModel.Games.IndexOf(game) : 0;
-            index = Math.Clamp(index + (action == CabinetMenuAction.Down ? 1 : -1), 0, _viewModel.Games.Count - 1);
-            _viewModel.SelectedGame = _viewModel.Games[index];
-            this.FindControl<ListBox>("GameList")?.ScrollIntoView(_viewModel.SelectedGame);
-        }
+        var browse = action is CabinetMenuAction.Right or CabinetMenuAction.Down ? _viewModel.NextGameCommand : _viewModel.PreviousGameCommand;
+        if (browse.CanExecute(null)) browse.Execute(null);
     }
 }

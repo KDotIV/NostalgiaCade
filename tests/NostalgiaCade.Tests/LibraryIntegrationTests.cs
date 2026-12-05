@@ -43,7 +43,8 @@ public class LibraryIntegrationTests
                 var archivePath = Path.Combine(root, "fixture.zip");
                 using (var archive = ZipFile.Open(archivePath, ZipArchiveMode.Create))
                     archive.CreateEntryFromFile(fixture, "Dolphin.exe");
-                var catalog = JsonNode.Parse(await RunCli("emulator", "catalog"))!;
+                var snapshotPath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(core)!, "../../internal/emucatalog/windows.json"));
+                var catalog = JsonNode.Parse(await RunCli("emulator", "catalog", "--catalog", snapshotPath))!;
                 var package = catalog["packages"]!.AsArray().Single(p => p!["slug"]!.GetValue<string>() == "dolphin")!.DeepClone();
                 package["version"] = "test-fixture";
                 package["format"] = "zip";
@@ -62,6 +63,30 @@ public class LibraryIntegrationTests
             {
                 File.Copy(fixture, Path.Combine(paths.emulators,"Dolphin.exe"));
                 await RunCli("emulator", "add", "--exe", Path.Combine(paths.emulators,"Dolphin.exe"), "--version", "test-fixture");
+            }
+            if (singleRoot)
+            {
+                // Synthetic BIOS bytes exercise import/routing, not real firmware.
+                var ps2Exe = Path.Combine(paths.emulators, "PCSX2.exe");
+                File.Copy(fixture, ps2Exe);
+                await RunCli("emulator", "add", "--id", "pcsx2", "--adapter", "pcsx2", "--exe", ps2Exe, "--version", "test-fixture");
+                var biosPath = Path.Combine(root, "synthetic-ps2-bios.bin");
+                await File.WriteAllBytesAsync(biosPath, new byte[4 * 1024 * 1024], token);
+                var firmwareSetup = Path.Combine(root, "firmware-setup.json");
+                await File.WriteAllTextAsync(firmwareSetup, JsonSerializer.Serialize(new {
+                    version=1, mode="emulators-only",
+                    emulators=JsonNode.Parse(await File.ReadAllTextAsync(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(core)!, "../../internal/emucatalog/windows.json")),token)),
+                    setup=new {root, downloadHosts=Array.Empty<string>()},
+                    emulatorIds=new[] {"dolphin","pcsx2"}, configureEmulators=false,
+                    firmware=new[] {new {id="pcsx2", kind="bios", path=biosPath}}
+                }), token);
+                var configured = await RunCliInput("yes\n", "onboard", "--config", firmwareSetup);
+                Assert.Contains("Emulator-only setup complete", configured);
+                Assert.Empty(JsonNode.Parse(await RunCli("games"))!.AsArray());
+                Assert.Equal(new FileInfo(biosPath).Length, new FileInfo(Path.Combine(paths.firmware,"pcsx2","bios","bios.bin")).Length);
+                Assert.True(JsonNode.Parse(await RunCli("emulator","status","--id","pcsx2"))!["ready"]!.GetValue<bool>());
+                // Repeating the bundle must reuse identical firmware.
+                Assert.Contains("Emulator-only setup complete", await RunCliInput("yes\n", "onboard", "--config", firmwareSetup));
             }
             var source = Path.Combine(root,"A game with spaces.dol");
             await File.WriteAllTextAsync(source,"synthetic homebrew fixture bytes",token);
@@ -108,11 +133,37 @@ public class LibraryIntegrationTests
             await stuckProcess.WaitForExitAsync(token);
             await UntilAsync(async () => (await connection.CallAsync<PlaySession>("session.status",cancellationToken:token)).State == "exited");
             Assert.Equal(1,(await connection.CallAsync<PlaySession>("session.status",cancellationToken:token)).ExitCode);
+            // Closing the last desktop must leave a live game intact, then stop
+            // the orphan core after the game exits. A plain admin pipe is not a desktop.
+            File.Delete(ready);
+            var lastGame = await connection.CallAsync<PlaySession>("session.launch", new {id=game.Id}, token);
+            using var lastEmulator = Process.GetProcessById(lastGame.Pid);
+            await Until(() => File.Exists(ready));
+            var lastEndpoint = JsonSerializer.Deserialize<CoreEndpoint>(await File.ReadAllTextAsync(Path.Combine(data,"core-endpoint.json"),token),json)!;
+            using var lastCore = Process.GetProcessById(lastEndpoint.ProcessId);
+            await using var admin = await CoreConnection.ConnectAsync(lastEndpoint.PipeName, token);
+            await session.DisposeAsync();
+            Assert.False(lastCore.HasExited);
+            Assert.False(lastEmulator.HasExited);
+            Assert.Equal("running", (await admin.CallAsync<PlaySession>("session.status", cancellationToken:token)).State);
+            await admin.CallAsync<JsonElement>("session.stop", new {force=false}, token);
+            await lastEmulator.WaitForExitAsync(token);
+            await lastCore.WaitForExitAsync(token);
+            Assert.Equal(0, lastCore.ExitCode);
         }
         finally
         {
             using var cleanupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             token = cleanupTimeout.Token;
+            // The desktop connection may have been deliberately disposed above.
+            // Use a separate operator connection to clean up only this test core.
+            var cleanupEndpoint = Path.Combine(data, "core-endpoint.json");
+            if (File.Exists(cleanupEndpoint)) {
+                try {
+                    var endpoint = JsonSerializer.Deserialize<CoreEndpoint>(await File.ReadAllTextAsync(cleanupEndpoint,token),json)!;
+                    connection = await CoreConnection.ConnectAsync(endpoint.PipeName, token);
+                } catch (Exception) { }
+            }
             if (connection is not null)
             {
                 try { await connection.CallAsync<JsonElement>("session.stop", new { force = true }, token); } catch (Exception) { }
@@ -127,6 +178,7 @@ public class LibraryIntegrationTests
                 catch (Exception) { }
             }
             await session.DisposeAsync();
+            if (connection is not null) await connection.DisposeAsync();
             Directory.Delete(root, recursive:true);
         }
 

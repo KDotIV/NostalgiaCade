@@ -3,6 +3,7 @@ package catalogapi
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/KdotIV/NostalgiaCade/internal/emucatalog"
+	"github.com/KdotIV/NostalgiaCade/internal/gamemetadata"
 	"github.com/google/uuid"
 )
 
@@ -40,7 +42,8 @@ type ArtifactInput struct {
 	Filename       string `json:"filename,omitempty"`
 }
 type Artifact struct {
-	ID string `json:"id"`
+	ID       string                `json:"id"`
+	Metadata *gamemetadata.Details `json:"metadata,omitempty"`
 	// Retained internally for compatibility with older catalog records.
 	PermissionStatus string `json:"-"`
 	ArtifactInput
@@ -185,6 +188,14 @@ func (s Store) GetArtifact(ctx context.Context, id string) (Artifact, error) {
 	err := s.DB.QueryRowContext(ctx, `SELECT a.id,a.kind,a.download_bytes,a.installed_bytes,s.source_url,a.sha256,a.format,a.permission_status,COALESCE(l.edition_id::text,''),COALESCE(l.filename,''),COALESCE(l.title,''),COALESCE(l.platform,''),COALESCE(l.emulator_slug,'') FROM catalog.artifacts a JOIN catalog.artifact_sources s ON s.artifact_id=a.id LEFT JOIN LATERAL (SELECT l.edition_id,l.filename,g.title,p.slug AS platform,e.emulator_slug FROM catalog.game_edition_artifacts l JOIN catalog.game_editions e ON e.id=l.edition_id JOIN catalog.games g ON g.id=e.game_id JOIN catalog.platforms p ON p.id=e.platform_id WHERE l.artifact_id=a.id ORDER BY l.edition_id LIMIT 1) l ON true WHERE a.id=$1 AND s.mode='authorized_url' ORDER BY s.id LIMIT 1`, id).Scan(&a.ID, &a.Kind, &a.Bytes, &a.InstalledBytes, &a.URL, &a.SHA256, &a.Format, &a.PermissionStatus, &a.EditionID, &a.Filename, &a.Name, &a.Platform, &a.EmulatorSlug)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
+	}
+	if err == nil && a.EditionID != "" {
+		var raw []byte
+		err = s.DB.QueryRowContext(ctx, `SELECT jsonb_build_object('editionId',e.id,'platform',p.slug,'region',e.region,'releaseYear',COALESCE(g.release_year,0),'playersMin',g.players_min,'playersMax',g.players_max) || COALESCE(e.metadata->'presentation','{}') FROM catalog.game_editions e JOIN catalog.games g ON g.id=e.game_id JOIN catalog.platforms p ON p.id=e.platform_id WHERE e.id=$1`, a.EditionID).Scan(&raw)
+		if err == nil {
+			a.Metadata = &gamemetadata.Details{}
+			err = json.Unmarshal(raw, a.Metadata)
+		}
 	}
 	return a, err
 }

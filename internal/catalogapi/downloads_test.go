@@ -63,7 +63,7 @@ func TestDriveTicketDownloadAndRevocation(t *testing.T) {
 	s := &downloadStore{artifact: Artifact{ID: "00000000-0000-0000-0000-000000000001", PermissionStatus: "approved", ArtifactInput: ArtifactInput{Kind: "game", Bytes: 4, URL: "https://drive.google.com/file/d/file_123456789/view", SHA256: strings.Repeat("a", 64), Format: "iso"}}}
 	d := &fakeDrive{size: 4, checksum: s.artifact.SHA256}
 	o := DownloadOptions{d, "https://api.example.org", strings.Repeat("s", 64)}
-	h, err := newHandler(nil, s, Config{testToken, "admin"}, o)
+	h, err := newHandler(nil, s, Config{AdminToken: testToken, AdminSubject: "admin"}, o)
 	if err != nil {
 		t.Fatal(err)
 	}

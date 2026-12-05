@@ -1,35 +1,56 @@
-<Application xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="NostalgiaCade.Desktop.App"
-             RequestedThemeVariant="Dark">
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:NostalgiaCade.Desktop" x:Class="NostalgiaCade.Desktop.App" RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <SolidColorBrush x:Key="Hull">#0E252C</SolidColorBrush>
+    <SolidColorBrush x:Key="Panel">#16343C</SolidColorBrush>
+    <SolidColorBrush x:Key="Cyan">#6BE4D7</SolidColorBrush>
+    <SolidColorBrush x:Key="Green">#ACDC92</SolidColorBrush>
+    <SolidColorBrush x:Key="Amber">#FF8A13</SolidColorBrush>
+    <SolidColorBrush x:Key="Ink">#F6F2DF</SolidColorBrush>
+    <LinearGradientBrush x:Key="PanelFill" StartPoint="0%,0%" EndPoint="100%,100%">
+      <GradientStop Color="#1A3B43" Offset="0"/><GradientStop Color="#102A32" Offset="1"/>
+    </LinearGradientBrush>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
     <Style Selector="Window">
-      <Setter Property="FontFamily" Value="Inter" />
-      <Setter Property="Background" Value="#11141C" />
-      <Setter Property="Foreground" Value="#F5F4F0" />
+      <Setter Property="FontFamily" Value="avares://Avalonia.Fonts.Inter/Assets#Inter"/><Setter Property="Background" Value="{StaticResource Hull}"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
     </Style>
-    <Style Selector="TextBlock.muted">
-      <Setter Property="Foreground" Value="#A6AEBD" />
+    <Style Selector="TextBlock.heading">
+      <Setter Property="FontWeight" Value="Black"/><Setter Property="FontStyle" Value="Italic"/>
+      <Setter Property="LetterSpacing" Value="0.5"/>
     </Style>
-    <Style Selector="Border.panel">
-      <Setter Property="Background" Value="#1A1F2A" />
-      <Setter Property="CornerRadius" Value="14" />
-      <Setter Property="Padding" Value="24" />
+    <Style Selector="TextBlock.label">
+      <Setter Property="Foreground" Value="{StaticResource Green}"/><Setter Property="FontSize" Value="15"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
-    <Style Selector="Button.primary">
-      <Setter Property="Background" Value="#DDF68D" />
-      <Setter Property="Foreground" Value="#182216" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Padding" Value="18,12" />
-      <Setter Property="FontWeight" Value="SemiBold" />
+    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="#B4C8CB"/></Style>
+    <Style Selector="Button">
+      <Setter Property="MinHeight" Value="48"/><Setter Property="Padding" Value="20,12"/>
+      <Setter Property="Background" Value="#1E424A"/><Setter Property="BorderBrush" Value="#52858B"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <local:MechFrame x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="Center"/>
+          </local:MechFrame>
+        </ControlTemplate>
+      </Setter>
     </Style>
-    <Style Selector="Button.nav">
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Left" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Padding" Value="16,14" />
-      <Setter Property="CornerRadius" Value="8" />
+    <Style Selector="Button:pointerover"><Setter Property="BorderBrush" Value="{StaticResource Cyan}"/></Style>
+    <Style Selector="Button:focus-visible /template/ local|MechFrame#Frame"><Setter Property="Highlight" Value="True"/></Style>
+    <Style Selector="Button:disabled"><Setter Property="Background" Value="#263D43"/><Setter Property="BorderBrush" Value="#52676C"/><Setter Property="Foreground" Value="#A7B4B6"/></Style>
+    <Style Selector="Button.primary"><Setter Property="Background" Value="{StaticResource Amber}"/><Setter Property="BorderBrush" Value="#FFD38B"/></Style>
+    <Style Selector="Button.primary:pointerover"><Setter Property="Background" Value="#FF9B2E"/></Style>
+    <Style Selector="Button.primary:disabled"><Setter Property="Background" Value="#263D43"/><Setter Property="BorderBrush" Value="#52676C"/></Style>
+    <Style Selector="Button.card, Button.arrow">
+      <Setter Property="Padding" Value="0"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/>
     </Style>
+    <Style Selector="Button.arrow"><Setter Property="FontSize" Value="52"/><Setter Property="Foreground" Value="{StaticResource Cyan}"/></Style>
+    <Style Selector="Button.card:pointerover, Button.arrow:pointerover"><Setter Property="BorderBrush" Value="{StaticResource Cyan}"/></Style>
+    <Style Selector="Border.rule"><Setter Property="Height" Value="1"/><Setter Property="Background" Value="#689F83"/></Style>
   </Application.Styles>
 </Application>

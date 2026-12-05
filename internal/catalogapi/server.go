@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/KdotIV/NostalgiaCade/internal/drive"
-	"github.com/KdotIV/NostalgiaCade/internal/emucatalog"
 	"github.com/google/uuid"
 )
 
@@ -24,11 +23,14 @@ type artifactStore interface {
 	CreateArtifact(context.Context, ArtifactInput, string) (Artifact, error)
 	GetArtifact(context.Context, string) (Artifact, error)
 }
-type Config struct{ AdminToken, AdminSubject string }
+type Config struct{ AdminToken, AdminSubject, OperatorToken string }
 
 func (c Config) Validate() error {
 	if len(c.AdminToken) < 32 || strings.TrimSpace(c.AdminToken) != c.AdminToken || strings.ContainsAny(c.AdminToken, " \t\r\n") || strings.TrimSpace(c.AdminSubject) == "" {
 		return fmt.Errorf("NCADE_ADMIN_TOKEN (at least 32 characters) and NCADE_ADMIN_SUBJECT are required")
+	}
+	if c.OperatorToken != "" && (len(c.OperatorToken) < 32 || strings.ContainsAny(c.OperatorToken, " \t\r\n") || c.OperatorToken == c.AdminToken) {
+		return fmt.Errorf("NCADE_OPERATOR_TOKEN must be a separate secret of at least 32 characters without whitespace")
 	}
 	return nil
 }
@@ -164,24 +166,28 @@ func newHandler(db *sql.DB, store artifactStore, config Config, options ...Downl
 		}
 		respond(w, 200, a)
 	})
-	mux.HandleFunc("GET /v1/catalog/emulators", func(w http.ResponseWriter, r *http.Request) {
-		c, err := emucatalog.Export(r.Context(), db)
+	emulators := &emulatorCatalog{db: db, client: &http.Client{Timeout: 90 * time.Second}}
+	emulatorHandler := func(w http.ResponseWriter, r *http.Request) {
+		c, err := emulators.get(r.Context(), r.Method == http.MethodPost)
 		if err != nil {
-			storeError(w, err)
+			problem(w, 503, "emulator release metadata could not be refreshed; retry shortly")
 			return
 		}
 		respond(w, 200, c)
-	})
+	}
+	mux.HandleFunc("GET /v1/catalog/emulators", emulatorHandler)
+	mux.HandleFunc("POST /v1/admin/emulators/refresh", emulatorHandler)
 	mux.HandleFunc("GET /v1/catalog/genres", jsonQuery(db, `SELECT COALESCE(jsonb_agg(v),'[]') FROM (SELECT id,name,display_order AS "displayOrder",target_entries AS "targetEntries" FROM catalog.genres ORDER BY display_order) v`))
 	mux.HandleFunc("GET /v1/catalog/suites", jsonQuery(db, `SELECT COALESCE(jsonb_agg(v),'[]') FROM (SELECT s.name,s.genre_id AS "genreId",r.id AS "releaseId",r.version,r.status,(s.selected_release_id=r.id) AS selected FROM catalog.suites s JOIN catalog.suite_releases r ON r.suite_id=s.id ORDER BY s.genre_id,r.version DESC) v`))
 	mux.HandleFunc("GET /v1/catalog/games", func(w http.ResponseWriter, r *http.Request) {
 		// Bound output and expose the IDs needed to attach an uploaded artifact.
-		rawQuery(w, r, db, `SELECT COALESCE(jsonb_agg(v),'[]') FROM (SELECT g.id,g.title,e.id AS "editionId",e.game_key AS "gameKey",e.emulator_slug AS "emulatorSlug",p.slug AS platform,ARRAY(SELECT genre_id FROM catalog.game_genres WHERE game_id=g.id ORDER BY genre_id) AS genres,ARRAY(SELECT release_id FROM catalog.suite_games WHERE edition_id=e.id ORDER BY release_id) AS "releaseIds" FROM catalog.games g JOIN catalog.game_editions e ON e.game_id=g.id JOIN catalog.platforms p ON p.id=e.platform_id WHERE ($1='' OR EXISTS(SELECT 1 FROM catalog.game_genres gg WHERE gg.game_id=g.id AND gg.genre_id=$1)) ORDER BY g.title,e.id LIMIT 1000) v`, r.URL.Query().Get("genre"))
+		rawQuery(w, r, db, `SELECT COALESCE(jsonb_agg(v),'[]') FROM (SELECT g.id,g.title,e.id AS "editionId",e.game_key AS "gameKey",e.emulator_slug AS "emulatorSlug",p.slug AS platform,g.release_year AS "releaseYear",g.players_min AS "playersMin",g.players_max AS "playersMax",e.region,e.platform_title_id AS "platformTitleId",COALESCE(e.metadata->'presentation','{}') AS metadata,ARRAY(SELECT artifact_id FROM catalog.game_edition_artifacts WHERE edition_id=e.id ORDER BY artifact_id) AS "artifactIds",ARRAY(SELECT genre_id FROM catalog.game_genres WHERE game_id=g.id ORDER BY genre_id) AS genres,ARRAY(SELECT release_id FROM catalog.suite_games WHERE edition_id=e.id ORDER BY release_id) AS "releaseIds" FROM catalog.games g JOIN catalog.game_editions e ON e.game_id=g.id JOIN catalog.platforms p ON p.id=e.platform_id WHERE ($1='' OR EXISTS(SELECT 1 FROM catalog.game_genres gg WHERE gg.game_id=g.id AND gg.genre_id=$1)) ORDER BY g.title,e.id LIMIT 1000) v`, r.URL.Query().Get("genre"))
 	})
 	mux.HandleFunc("GET /v1/catalog/emulators/{slug}/onboarding", func(w http.ResponseWriter, r *http.Request) {
 		rawQuery(w, r, db, `SELECT COALESCE(jsonb_agg(v),'[]') FROM (SELECT step_key AS "stepKey",instructions FROM catalog.onboarding_steps WHERE emulator_slug=$1 ORDER BY step_key) v`, r.PathValue("slug"))
 	})
 	expected := sha256.Sum256([]byte(config.AdminToken))
+	operator := sha256.Sum256([]byte(config.OperatorToken))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -191,12 +197,28 @@ func newHandler(db *sql.DB, store artifactStore, config Config, options ...Downl
 		}
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		actual := sha256.Sum256([]byte(token))
-		if !ok || subtle.ConstantTimeCompare(expected[:], actual[:]) != 1 {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="Sengoku-Admin"`)
-			problem(w, 401, "Sengoku-Admin authentication required")
+		isAdmin := subtle.ConstantTimeCompare(expected[:], actual[:]) == 1
+		isOperator := subtle.ConstantTimeCompare(operator[:], actual[:]) == 1 && config.OperatorToken != ""
+		if !ok || (!isAdmin && !isOperator) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="NCade"`)
+			problem(w, 401, "NCade API authentication required")
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		// Authorize registered routes, not arbitrary URL prefixes or role headers.
+		_, pattern := mux.Handler(r)
+		operatorRead := r.Method == http.MethodGet && strings.HasPrefix(pattern, "GET /v1/catalog/")
+		operatorTicket := pattern == "POST /v1/operator/artifacts/{id}/download-ticket"
+		if !isAdmin && !operatorRead && !operatorTicket {
+			problem(w, 403, "Sengoku-Admin access required for this operation")
+			return
+		}
+		timeout := 15 * time.Second
+		if r.URL.Path == "/v1/catalog/emulators" || r.URL.Path == "/v1/admin/emulators/refresh" {
+			// New Dolphin/Eden releases require server-side streaming hashes.
+			timeout = emulatorRefreshTimeout
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeout + 5*time.Second))
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	}), nil

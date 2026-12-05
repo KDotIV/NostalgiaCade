@@ -26,6 +26,9 @@ func TestConfiguration(t *testing.T) {
 		bad  bool
 	}{
 		{name: "local default"},
+		{name: "operator key", vars: map[string]string{"NCADE_OPERATOR_TOKEN": strings.Repeat("o", 64)}},
+		{name: "short operator key", vars: map[string]string{"NCADE_OPERATOR_TOKEN": "short"}, bad: true},
+		{name: "operator key equals admin", vars: map[string]string{"NCADE_OPERATOR_TOKEN": strings.Repeat("a", 64)}, bad: true},
 		{name: "explicit listen", args: []string{"--listen", "127.0.0.1:8199"}},
 		{name: "reject plaintext remote", vars: map[string]string{"NCADE_API_LISTEN": ":8080"}, bad: true},
 		{name: "reject insecure remote database", vars: map[string]string{"NCADE_API_LISTEN": ":8080", "NCADE_API_BEHIND_TLS_PROXY": "true"}, bad: true},

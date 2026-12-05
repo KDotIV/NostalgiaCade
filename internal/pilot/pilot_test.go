@@ -110,6 +110,10 @@ func TestPostgresPilot(t *testing.T) {
 	if err != nil || !plan.Partial || len(plan.Manifest.Games) != 1 {
 		t.Fatal(plan, err)
 	}
+	metadata := plan.Manifest.Games[0].Metadata
+	if metadata.EditionID == "" || metadata.Platform == "" || metadata.ReleaseYear == 0 || metadata.PlayersMax == 0 {
+		t.Fatal("catalog details lost from install manifest", metadata)
+	}
 	if _, err = Plan(ctx, db, "racing", b, true); err == nil {
 		t.Fatal("empty genre must not become installable")
 	}

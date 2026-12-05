@@ -1,6 +1,6 @@
 # Local installation and play
 
-The Go core owns imports, authorized raw-file downloads, managed genre switching and Dolphin sessions. The desktop lists installed games and provides Play/Exit. Storage setup and collection administration use the operator CLI while the UI design evolves.
+The Go core owns imports, downloads, managed suite switching and emulator sessions. The desktop presents the active suite in a controller-first carousel. Storage, suite selection and emulator administration use the keyboard-only operator terminal.
 
 ## First launch
 
@@ -8,7 +8,41 @@ The Go core owns imports, authorized raw-file downloads, managed genre switching
 ./scripts/Run.ps1
 ```
 
-This builds the app and runs `ncade setup --if-needed` before opening the desktop. Launching the desktop executable directly also opens the console guide when unconfigured. Canceling leaves a setup-required state; no content is installed.
+This builds and opens the desktop. On an unconfigured or empty cabinet, the desktop opens `ncade admin --onboard` once per launch. The terminal guides storage setup, selection of an operator-prepared suite JSON, emulator configuration and installation. It accepts a version 1 manifest or the complete JSON produced by `ncade-pilot --action plan`. A canceled or failed wizard leaves the terminal open for correction; `exit` returns to the player screen.
+
+Press **Ctrl+Shift+F10** to reopen the administrator terminal, including while a game is in the foreground. This shortcut has no controller binding. The terminal accepts NCade commands such as `onboard`, `paths`, `games`, `emulator`, `genre`, `operation`, `session`, `help` and `exit`; it does not evaluate PowerShell commands. The shortcut separates player controls from administration; access still relies on the trusted Windows account.
+
+### Catalog connection: configure once
+
+Launch the desktop normally; no credential script is required. Onboarding and
+`emulator catalog/install` automatically load the current Windows user's saved
+API connection. On a new cabinet, the wizard asks once for the API URL (Azure QA
+is the default) and the distributed **operator API key**, entered without echo.
+It verifies access before saving. `api configure` in the administrator terminal
+replaces the connection; `api status` verifies it without showing the key.
+
+The URL and key are encrypted together with Windows DPAPI in
+`%LOCALAPPDATA%/NCade/Operator/catalog.credential`, outside cabinet content folders.
+Deleting an emulator/content installation does not remove this connection.
+Enroll each Windows user/machine separately; copying the encrypted file to another
+machine is not provisioning. Existing Azure helper credentials are recognized as
+a compatibility fallback only when no operator credential has been saved.
+
+Explicit `NCADE_CATALOG_API_URL` and `NCADE_CATALOG_API_TOKEN` overrides remain
+available for automation. Supply both or clear both; the CLI never combines a
+new URL with a saved secret. Linux tooling uses these environment values from a
+secret manager; it does not save plaintext credentials. API keys are not included
+in setup JSON, manifests, player settings, IPC requests or child-process environments.
+
+The operator key can read catalog data and request artifact download tickets. It
+cannot create artifacts, inspect arbitrary Drive files or force release refreshes.
+Only distribute the operator key, keeping the Sengoku Admin key with the API owner.
+This is currently a shared operator key: replacing the server's `NCADE_OPERATOR_TOKEN`
+revokes it for every cabinet, which must then run `api configure` with the new key.
+Existing download tickets retain their normal expiry unless the signing key is
+also rotated. Azure IP restrictions still apply to operator requests.
+
+The suite bundle supplies game sources and emulator packages. Prepare fresh Drive tickets before installation and include their exact hostnames in storage setup's download allowlist. The wizard installs missing emulator packages, invokes existing firmware/profile onboarding, shows the replacement plan, then asks for `yes` before installing the suite. Existing manually registered profiles are reused. Use `ncade onboard` for the standalone wizard or `ncade admin` for the command prompt. See [Drive suite planning](drive-artifacts.md) for producing the bundle. Catalog credentials stay with the operator tooling.
 
 The guide first asks how to organize storage:
 
@@ -25,6 +59,32 @@ $env:NCADE_DATA_DIR = 'C:/.ncade'
 ```
 
 Use the same `NCADE_DATA_DIR` on subsequent launches and for both the desktop and CLI. Changing it selects a different cabinet database; it does not relocate an existing installation.
+
+### Emulator and firmware setup without games
+
+[setup-emulators-only.json](../examples/setup-emulators-only.json) targets `C:/.ncade` and installs the reviewed Dolphin, DuckStation, PCSX2, RPCS3 and Eden packages. It creates emulator, ROM, firmware, save, settings and cache folders, then prepares each isolated emulator profile. It never submits a game import or suite switch, and preserves existing games and saves.
+
+For a fresh E2E installation with state and content under the same root, build first, then run:
+
+```powershell
+./scripts/Build.ps1
+$env:NCADE_DATA_DIR = 'C:/.ncade'
+./scripts/Install-CatalogSuite.ps1 -Root 'C:/.ncade' -SetupConfig ./examples/setup-emulators-only.json -ApiTarget Azure
+```
+
+Confirm with `yes`. The example references private QA catalog artifacts for the PS1 SCPH7001 BIOS, PS2 SCPH70012 BIOS, PS3 update PUP, and Switch 21.0 keys/21.0.1 firmware ZIPs. The operator process obtains fresh scoped download tickets; the core checks the configured host, byte count and SHA-256, extracts the selected firmware files, and imports them without adding games. Temporary downloads are removed. RPCS3 still opens its native PUP installer: finish installation and close its window before continuing. An already prepared RPCS3 firmware tree is reused. Dolphin requires no separate BIOS.
+
+For local sources, replace `artifactId` with `path`; a blank path prompts for a file/folder. Supported kinds are `bios`, `switch-keys`, `switch-firmware`, `ps3-flash` (local extracted folder), and `ps3-pup`. Sources must be separate from installation destinations; identical imports are reused and conflicting files are preserved. ZIPs can contain one BIOS binary, one `prod.keys`, or one directory of NCA files. Paths, links, duplicate names and extraction sizes are checked before writing.
+
+`configureEmulators: false` prepares storage routing and imports supplied firmware without opening each emulator's settings UI. Set it to `true` to also walk through native configuration. No firmware binaries, key contents, credentials or expiring URLs are included in this JSON. `-ApiTarget Azure` loads your existing encrypted operator credential without putting it in arguments or forwarding it to the core/emulators. The API supplies the emulator catalog; an explicit `emulators` object in a bundle or `emulator --catalog <file>` supports an intentional offline snapshot. Other workstations need their own operator API credentials. Firmware structure checks do not prove compatibility with every game.
+
+Deleting content folders alone does not clear the old default database in `%LOCALAPPDATA%/NostalgiaCade`. Use the fresh state location above consistently. To inspect the built desktop without rebuilding over the CLI-started core, run:
+
+```powershell
+./src/NostalgiaCade.Desktop/bin/Debug/net10.0/NostalgiaCade.Desktop.exe
+```
+
+An empty cabinet offers suite onboarding; cancel the guide to inspect the empty player view. The last desktop closes its idle core. For a CLI-only test, finish with `./artifacts/bin/ncade.exe shutdown` before rebuilding.
 
 For scripted setup, supply a root directly, or edit the [root example](../examples/setup-root.example.json) or [individual-path example](../examples/setup.example.json):
 
@@ -113,11 +173,23 @@ Closing the CLI does not cancel core work. Restart marks interrupted operations 
 
 ## Launch and exit
 
-After CLI changes, Refresh the desktop, select a genre/game, and Play. The app checks session state every two seconds and requests focus when the game exits. F11 toggles full screen.
+After CLI changes, the desktop refreshes automatically. Left/right browse games within the active suite; Enter or the controller's Start/primary action launches the selection. The orange **START** button glows when available and becomes **UNAVAILABLE** otherwise. There is no player suite picker or settings page. The app checks session state every two seconds and requests focus when the game exits. F11 toggles full screen.
 
-While a game runs, use `Ctrl+Alt+Home` or hold an XInput controller's Back + Start for 1.5 seconds to return to NCade. Choose another installed game, then **Change to this game** → **End game and switch**. Native exit prompts must still be confirmed; NCade waits up to 60 seconds and never forces exit. The next game starts only after the current session exits with code 0. **Back to game** minimizes NCade; **Cancel next launch** cancels the replacement, not a delivered close request. Returning to the library does not promise to pause the emulator.
+While a game runs, use `Ctrl+Alt+Home` or hold an XInput controller's Back + Start for 1.5 seconds to return to NCade. Choose another game, then **START** → **END GAME AND SWITCH**. Confirmation initially selects **KEEP PLAYING**. Native exit prompts must still be confirmed; NCade waits up to 60 seconds and never forces exit. The next game starts only after the current session exits with code 0. **RESUME GAME** minimizes NCade; **CANCEL NEXT LAUNCH** cancels the replacement, not a delivered close request. Returning to the library does not promise to pause the emulator.
 
-Copy `examples/cabinet-controls.example.json` to your data directory as `cabinet-controls.json` to configure keyboard-encoder/controller return combinations per genre, then restart the desktop. The running game's genre selects the override. Xbox-compatible controller menu controls are D-pad, A and B. Wheel/DirectInput/raw HID mappings still require hardware-specific integration. Full details are in [frontend UX](frontend-ux.md#implemented-prototype-return-and-game-change-flow).
+Copy `examples/cabinet-controls.example.json` to your data directory as `cabinet-controls.json` to configure keyboard-encoder/controller return combinations per genre, then restart the desktop. The running game's genre selects the override. XInput menu navigation supports the D-pad and left stick, Start/primary face button to accept, and secondary face button to return. Held buttons must be released before acting on a newly opened dialog. Keyboard encoders use the arrow keys and Enter/Escape. Wheel/DirectInput/raw HID mappings still require hardware-specific integration.
+
+## Refresh game details without installing again
+
+Suite manifests carry edition-specific `metadata`: platform, region, release date/year, player limits, original online capability and optional HTTPS artwork. These details are cached in the local game record; absent values stay unknown. Cover downloads are optional and cached separately from game artifacts.
+
+To update existing suite entries, export a fresh pilot plan, extract its `manifest` object to a JSON file, and run:
+
+```powershell
+./artifacts/bin/ncade.exe genre metadata --manifest ./racing-manifest.json
+```
+
+This only updates matching installed entries and notifies the desktop. It does not download games, evaluate expired download tickets, switch suites or alter saves. New metadata reaches newly installed games through normal onboarding. See [catalog metadata](catalog-admin-api.md#game-display-metadata) for the existing database relationship.
 
 For RPCS3's isolated profile, block accidental fullscreen changes with:
 
@@ -138,7 +210,7 @@ Close emulators first. The helper backs up `GuiConfigs/CurrentSettings.ini`, the
 
 Graceful exit sends `WM_CLOSE` only to windows owned by the tracked process. Forced exit uses its held process handle, never an executable-name search. Recovery checks Windows creation time as well as PID. Games survive a core crash, and the next core reconnects while keeping mutations blocked. An ambiguous interrupted launch requires the operator to verify the emulator is closed, then run `ncade session acknowledge --confirm-closed`.
 
-Closing the desktop does not terminate games, configuration sessions or operations. Core shutdown is rejected while any is active. Register the actual emulator executable; launchers that hand work to another process are outside these adapters. Native settings/firmware dialogs may require operator completion before graceful shutdown can finish; force is never automatic.
+Closing the last desktop stops its idle core, including one started by an earlier CLI/session. Games, configuration sessions and operations continue until finished; the core then exits automatically if no desktop has reconnected. CLI-only cores still use `ncade shutdown`. Register the actual emulator executable; launchers that hand work to another process are outside these adapters. Native settings/firmware dialogs may require operator completion before graceful shutdown can finish; force is never automatic.
 
 ## Verification limits
 

@@ -6,7 +6,7 @@ files; this change does not rewrite history or revoke existing copies.
 
 The public repository contains only a placeholder and
 `build/migrations.lock.json`, which records filenames and normalized SHA-256
-checksums. The private bundle contains eleven current PostgreSQL/SQLite migration
+checksums. The private bundle contains twelve current PostgreSQL/SQLite migration
 files. It contains no database passwords. Keep bundles in access-controlled
 storage and supply them only to trusted build/deployment jobs.
 
@@ -41,16 +41,16 @@ environment-only `NCADE_MIGRATIONS_ZIP_BASE64` secret. The repository variable
 `NCADE_PRIVATE_BUILDS_ENABLED` enables the desktop and database jobs. Both jobs
 must explicitly reference `environment: private-build` to access that secret.
 
-The game-registration update uses the versioned environment secret
-`NCADE_MIGRATIONS_ZIP_BASE64_V2`. Its workflow maps that value to the same import
-environment variable. The original secret remains available to earlier commits;
+The desktop metadata update uses the versioned environment secret
+`NCADE_MIGRATIONS_ZIP_BASE64_V3` (12 migrations, including SQLite 006). Its workflow maps that value to the same import
+environment variable. The original and V2 secrets remain available to earlier commits;
 SQL and ZIP contents are never added to the public repository.
 
 For a new repository, reproduce these settings:
 
 1. Create a protected GitHub environment named `private-build`, restrict it to
    the trusted default branch, and require approval for its secrets.
-2. Store the base64-encoded ZIP as its `NCADE_MIGRATIONS_ZIP_BASE64` secret. Base64
+2. Store the base64-encoded ZIP as its `NCADE_MIGRATIONS_ZIP_BASE64_V3` secret. Base64
    is transport encoding; GitHub's secret storage/access controls provide privacy.
 3. Set the repository variable `NCADE_PRIVATE_BUILDS_ENABLED` to `true`.
 

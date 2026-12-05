@@ -18,6 +18,8 @@ type Genre struct {
 }
 
 type Status struct {
+	ActiveGenreID   string `json:"activeGenreId"`
+	LibraryRevision int64  `json:"libraryRevision"`
 	Version         string `json:"version"`
 	ProtocolVersion int    `json:"protocolVersion"`
 	Platform        string `json:"platform"`
@@ -41,7 +43,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM local_games").Scan(&result.LocalGameCount); err != nil {
 		return result, err
 	}
-	err := s.DB.QueryRowContext(ctx, "SELECT readiness FROM active_suite WHERE singleton = 1").Scan(&result.Readiness)
+	err := s.DB.QueryRowContext(ctx, "SELECT readiness,COALESCE(genre_id,''),revision FROM active_suite WHERE singleton = 1").Scan(&result.Readiness, &result.ActiveGenreID, &result.LibraryRevision)
 	if err == nil && s.Library != nil {
 		setup, e := s.Library.SetupStatus(ctx)
 		err = e

@@ -8,6 +8,50 @@ namespace NostalgiaCade.Tests;
 public class CoreIntegrationTests
 {
     [Fact]
+    public async Task LastAttachedDesktopStopsCoreAfterOriginalOwnerClosed()
+    {
+        var executable = Environment.GetEnvironmentVariable("NCADE_TEST_CORE_PATH")!;
+        var directory = Path.Combine(Path.GetTempPath(), "NostalgiaCade-tests", Guid.NewGuid().ToString("N"));
+        var first = new CoreSession(directory, executable);
+        var second = new CoreSession(directory, "missing-core.exe");
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            await first.ConnectAsync(token);
+            var connection = await second.ConnectAsync(token);
+            var endpoint = JsonSerializer.Deserialize<CoreEndpoint>(await File.ReadAllTextAsync(Path.Combine(directory, "core-endpoint.json"), token), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            using var process = Process.GetProcessById(endpoint.ProcessId);
+            await first.DisposeAsync();
+            Assert.False(process.HasExited);
+            Assert.NotNull(await connection.CallAsync<CoreStatus>("system.status", cancellationToken: token));
+            await second.DisposeAsync();
+            Assert.True(process.HasExited);
+            Assert.False(File.Exists(Path.Combine(directory, "core-endpoint.json")));
+        }
+        finally { await first.DisposeAsync(); await second.DisposeAsync(); Directory.Delete(directory, true); }
+    }
+
+    [Fact]
+    public async Task LostDesktopPipeStopsIdleCoreWithoutExplicitShutdown()
+    {
+        var executable = Environment.GetEnvironmentVariable("NCADE_TEST_CORE_PATH")!;
+        var directory = Path.Combine(Path.GetTempPath(), "NostalgiaCade-tests", Guid.NewGuid().ToString("N"));
+        var session = new CoreSession(directory, executable);
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            var connection = await session.ConnectAsync(token);
+            var endpoint = JsonSerializer.Deserialize<CoreEndpoint>(await File.ReadAllTextAsync(Path.Combine(directory, "core-endpoint.json"), token), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            using var process = Process.GetProcessById(endpoint.ProcessId);
+            await connection.DisposeAsync(); // equivalent to the desktop crashing
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            await process.WaitForExitAsync(deadline.Token);
+            Assert.Equal(0, process.ExitCode);
+        }
+        finally { await session.DisposeAsync(); Directory.Delete(directory, true); }
+    }
+
+    [Fact]
     public async Task ReconnectsAfterCoreCrashAndReplacesStaleEndpoint()
     {
         var executable = Environment.GetEnvironmentVariable("NCADE_TEST_CORE_PATH");
@@ -80,7 +124,7 @@ public class CoreIntegrationTests
                 var connection = await owner.ConnectAsync(deadline.Token);
                 var status = await connection.CallAsync<CoreStatus>("system.status", cancellationToken: deadline.Token);
                 Assert.Equal(1, status.ProtocolVersion);
-                Assert.Equal("005_emulator_adapters.sql", status.DatabaseVersion);
+                Assert.Equal("006_game_metadata.sql", status.DatabaseVersion);
                 Assert.Equal("empty", status.Readiness);
                 Assert.Equal(0, status.LocalGameCount);
                 var genres = await connection.CallAsync<Genre[]>("catalog.genres", cancellationToken: deadline.Token);

@@ -1,6 +1,6 @@
 # Frontend and UX proposal
 
-Status: design, November 10, 2026. Recommended implementation: Avalonia for cabinets and standalone Blazor WebAssembly for the central dashboard. Core policy remains in Go.
+Status: broader product proposal, with the implemented player/admin flow updated December 5, 2026 in the input section below. The earlier enrollment, dashboard and hardware-calibration sections describe future work. The cabinet uses Avalonia; core policy remains in Go.
 
 ## Players, operators and catalog administrators
 
@@ -87,7 +87,9 @@ One **Return to NCade** action is shared by the Windows global shortcut, keyboar
 
 Operators can copy `examples/cabinet-controls.example.json` to `<data-dir>/cabinet-controls.json` and edit it before starting the desktop. `default` supplies the fallback and `genres` supplies complete overrides keyed by genre ID. The running game's genre selects the mapping; browsing another genre does not change it. A dedicated keyboard encoder can emit a modifier chord or an unused F13–F24 key. The example racing F13 mapping must be assigned on the actual cabinet encoder before use. Invalid mappings report an error and use defaults. Controller combinations require at least two distinct buttons and a 750–5000 ms hold. These mappings are local settings, not shared game catalog data.
 
-In the library, XInput D-pad left/right selects a genre, up/down selects a game, A selects/confirms, and B cancels or returns to the game. Buttons must be released before acting on a newly shown menu/confirmation. Keyboard/mouse navigation continues to work. Raw HID/DirectInput wheels, PlayStation devices without an XInput translation layer, device-specific labels and physical hold testing remain pending the operator's hardware list. Do not claim those devices are supported just because the emulator supports them.
+The player view is the approved mech-style carousel with a right-side game details panel. XInput D-pad/left stick browses within the active suite, Start/primary face button accepts, and secondary face button cancels or returns to the game. Keyboard arrows browse; Enter accepts and Escape returns. Buttons must be released before acting on a newly shown menu/confirmation. The orange START action glows when available and changes to UNAVAILABLE otherwise. No genre picker or settings controls appear in the player view. Raw HID/DirectInput wheels, PlayStation devices without an XInput translation layer and physical hold testing remain pending the operator's hardware list.
+
+First launch on an unconfigured or empty cabinet opens the suite onboarding terminal. Ctrl+Shift+F10 reopens this terminal later; no controller input maps to administration. The wizard guides storage, an operator-prepared suite manifest, emulator setup and confirmed installation. This is keyboard access under the current Windows account, not separate administrator authentication. See the [operator workflow](operator-cli.md).
 
 The return action brings the library forward without ending the game. **Back to game** minimizes NCade to reveal the previous game/native prompt. Games can continue running and accepting their own input in the background: generic pausing/input isolation is not implemented. Per-adapter focus-loss pause and background-input policies must be validated before unattended cabinet deployment; NCade does not suspend processes or rewrite existing preferences to simulate pause.
 

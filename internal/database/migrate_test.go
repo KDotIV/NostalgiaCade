@@ -33,7 +33,7 @@ func TestFoundationUpgradePreservesExistingLocalRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := Migrate(ctx, db, "sqlite")
-	if err != nil || len(result.Applied) != 3 {
+	if err != nil || len(result.Applied) != 4 {
 		t.Fatalf("upgrade: %+v %v", result, err)
 	}
 	var title, path, scope string
@@ -72,7 +72,7 @@ func TestAdapterUpgradePreservesProfilesGamesAndForeignKeys(t *testing.T) {
 	INSERT INTO emulator_packages(slug,version,package_sha256,executable_path,executable_sha256,manifest_json) VALUES('pcsx2','v2','archive','C:/PCSX2.exe','exe','{}');`); err != nil {
 		t.Fatal(err)
 	}
-	if result, err := Migrate(ctx, db, "sqlite"); err != nil || len(result.Applied) != 1 {
+	if result, err := Migrate(ctx, db, "sqlite"); err != nil || len(result.Applied) != 2 {
 		t.Fatalf("%+v %v", result, err)
 	}
 	var emulator, path, hash string
@@ -98,7 +98,7 @@ func TestSQLiteMigrationsAndConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(first.Applied) != 5 {
+	if len(first.Applied) != 6 {
 		t.Fatalf("applied %v", first.Applied)
 	}
 	second, err := Migrate(ctx, db, "sqlite")

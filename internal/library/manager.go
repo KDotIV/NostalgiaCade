@@ -110,6 +110,21 @@ func (m *Manager) cleanupPartials(ctx context.Context, s Setup) error {
 		}
 		r.Close()
 	}
+	cache, err := m.openOwned(s.Paths.Cache)
+	if err != nil {
+		return err
+	}
+	defer cache.Close()
+	for _, id := range ids {
+		for _, suffix := range []string{".partial", ".download"} {
+			if err = cache.Remove(".firmware-" + id + suffix); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		}
+		if err = cache.RemoveAll(".firmware-" + id + ".stage"); err != nil {
+			return err
+		}
+	}
 	rows, err = m.db.QueryContext(ctx, "SELECT id,request_json FROM operations WHERE kind='emulator_prepare' AND state IN ('failed','canceled','completed')")
 	if err != nil {
 		return err
@@ -180,7 +195,7 @@ func (m *Manager) PrepareShutdown() error {
 	return nil
 }
 func (m *Manager) Games(ctx context.Context) ([]Game, error) {
-	rows, err := m.db.QueryContext(ctx, `SELECT id,title,content_path,COALESCE(genre_id,''),COALESCE(emulator_id,''),ownership,scope,COALESCE(sha256,''),size_bytes,COALESCE(artifact_id,'') FROM local_games ORDER BY title,id`)
+	rows, err := m.db.QueryContext(ctx, `SELECT id,title,content_path,COALESCE(genre_id,''),COALESCE(emulator_id,''),ownership,scope,COALESCE(sha256,''),size_bytes,COALESCE(artifact_id,''),metadata_json FROM local_games ORDER BY title,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -188,12 +203,84 @@ func (m *Manager) Games(ctx context.Context) ([]Game, error) {
 	out := []Game{}
 	for rows.Next() {
 		var g Game
-		if err = rows.Scan(&g.ID, &g.Title, &g.Path, &g.GenreID, &g.EmulatorID, &g.Ownership, &g.Scope, &g.SHA256, &g.Bytes, &g.ArtifactID); err != nil {
+		var metadata []byte
+		if err = rows.Scan(&g.ID, &g.Title, &g.Path, &g.GenreID, &g.EmulatorID, &g.Ownership, &g.Scope, &g.SHA256, &g.Bytes, &g.ArtifactID, &metadata); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal(metadata, &g.Metadata); err != nil {
 			return nil, err
 		}
 		out = append(out, g)
 	}
-	return out, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	var readiness string
+	if err = m.db.QueryRowContext(ctx, "SELECT readiness FROM active_suite WHERE singleton=1").Scan(&readiness); err != nil {
+		return nil, err
+	}
+	profiles := map[string]ProfileStatus{}
+	for i := range out {
+		g := &out[i]
+		p, ok := profiles[g.EmulatorID]
+		if !ok {
+			// Planning already holds m.mu and also reads Games. Profile reads do
+			// not mutate state; don't re-enter the public locking wrapper here.
+			if profile, err := m.profile(ctx, g.EmulatorID); err == nil {
+				p = profile.status()
+				if executable, err := os.Stat(p.Executable); err != nil || !executable.Mode().IsRegular() {
+					p.Ready, p.Prepared = false, false
+				}
+			}
+			profiles[g.EmulatorID] = p
+		}
+		info, e := os.Stat(g.Path)
+		g.Available = e == nil && info.Mode().IsRegular() && info.Size() == g.Bytes && (p.Ready || p.Adapter == "eden" && p.Prepared && filepath.Ext(g.Path) == ".nro") && (g.Scope != "suite" || readiness == "ready")
+	}
+	return out, nil
+}
+
+// RefreshMetadata updates only the presentation snapshot of matching suite
+// entries. It never acquires/removes content or changes the selected suite.
+func (m *Manager) RefreshMetadata(ctx context.Context, manifest Manifest) (int64, error) {
+	if manifest.Version != 1 || len(manifest.Games) > 100 {
+		return 0, fail("invalid_manifest", "expected a version 1 suite manifest")
+	}
+	if err := m.validateGenre(ctx, manifest.GenreID); err != nil {
+		return 0, err
+	}
+	for _, e := range manifest.Games {
+		if !identifier.MatchString(e.ID) {
+			return 0, fail("invalid_entry", "invalid game ID")
+		}
+		if err := e.Metadata.Validate(); err != nil {
+			return 0, err
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var count int64
+	for _, e := range manifest.Games {
+		body, _ := json.Marshal(e.Metadata)
+		r, err := tx.ExecContext(ctx, `UPDATE local_games SET metadata_json=? WHERE id=? AND scope='suite' AND genre_id=? AND title=? AND emulator_id=?`, string(body), "suite-"+manifest.GenreID+"-"+e.ID, manifest.GenreID, e.Title, e.EmulatorID)
+		if err != nil {
+			return 0, err
+		}
+		n, _ := r.RowsAffected()
+		count += n
+	}
+	if count > 0 {
+		if _, err = tx.ExecContext(ctx, "UPDATE active_suite SET revision=revision+1 WHERE singleton=1"); err != nil {
+			return 0, err
+		}
+	}
+	return count, tx.Commit()
 }
 func (m *Manager) Operation(ctx context.Context, id string) (Operation, error) {
 	var op Operation

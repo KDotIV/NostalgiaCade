@@ -76,6 +76,23 @@ public sealed record CabinetBinding
     }
 }
 
+// A fresh menu press requires a release after attachment or a screen transition.
+public sealed class MenuPressGesture
+{
+    private ushort _previous;
+    private bool _armed;
+
+    public ushort Update(ushort buttons)
+    {
+        var pressed = _armed ? (ushort)(buttons & ~_previous) : (ushort)0;
+        _previous = buttons;
+        if (buttons == 0) _armed = true;
+        return pressed;
+    }
+
+    public void SuppressUntilReleased() { _armed = false; _previous = 0; }
+}
+
 public sealed class HoldGesture
 {
     private long? _started;

@@ -1,13 +1,105 @@
 package library
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestCatalogFirmwareDownloads(t *testing.T) {
+	for _, tc := range []struct {
+		name, adapter, kind, format string
+		content                     map[string][]byte
+		raw                         []byte
+		corrupt                     bool
+		wantError                   string
+	}{
+		{name: "PS2 BIOS", adapter: "pcsx2", kind: "bios", format: "bin", raw: make([]byte, 4*1024*1024)},
+		{name: "keys archive", adapter: "eden", kind: "switch-keys", format: "zip", content: map[string][]byte{"keys/prod.keys": []byte("master_key_00 = " + strings.Repeat("01", 16)), "keys/title.keys": []byte("unused")}},
+		{name: "NCA archive", adapter: "eden", kind: "switch-firmware", format: "zip", content: map[string][]byte{"Firmware/test.NCA": []byte("synthetic firmware"), "readme.txt": []byte("not imported")}},
+		{name: "PS3 PUP", adapter: "rpcs3", kind: "ps3-pup", format: "pup", raw: append([]byte("SCEUF\x00\x00\x00"), make([]byte, 1024)...)},
+		{name: "bad hash", adapter: "pcsx2", kind: "bios", format: "bin", raw: make([]byte, 4*1024*1024), corrupt: true, wantError: "hash_mismatch"},
+		{name: "unsafe ZIP", adapter: "eden", kind: "switch-firmware", format: "zip", content: map[string][]byte{"../escape.nca": []byte("bad")}, wantError: "unsafe_archive"},
+		{name: "ambiguous keys", adapter: "eden", kind: "switch-keys", format: "zip", content: map[string][]byte{"a/prod.keys": []byte("a"), "b/prod.keys": []byte("b")}, wantError: "invalid_firmware"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, p := installedProfile(t, tc.adapter)
+			body := tc.raw
+			if tc.content != nil {
+				var buf bytes.Buffer
+				z := zip.NewWriter(&buf)
+				for name, content := range tc.content {
+					w, err := z.Create(name)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err = w.Write(content); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := z.Close(); err != nil {
+					t.Fatal(err)
+				}
+				body = buf.Bytes()
+			}
+			hash := fmt.Sprintf("%x", sha256.Sum256(body))
+			if tc.corrupt {
+				hash = strings.Repeat("0", 64)
+			}
+			f.m.httpClient = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+				if r.Header.Get("Authorization") != "" {
+					t.Error("admin credential reached downloader")
+				}
+				return &http.Response{StatusCode: 200, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
+			})}
+			r := FirmwareRequest{ID: tc.adapter, Kind: tc.kind, Download: &FirmwareDownload{URL: "https://approved.example/firmware?ticket=synthetic", SHA256: hash, Bytes: int64(len(body)), Format: tc.format}}
+			op := submit(t, f, Request{Kind: "firmware_import", Firmware: &r})
+			if tc.wantError != "" {
+				if op.State != "failed" || !strings.Contains(op.Error, tc.wantError) {
+					t.Fatal(op)
+				}
+			} else {
+				if op.State != "completed" {
+					t.Fatal(op)
+				}
+				var target string
+				switch tc.kind {
+				case "bios":
+					target = filepath.Join(p.paths.Firmware, tc.adapter, "bios", "bios.bin")
+				case "switch-keys":
+					target = filepath.Join(p.runtime, "user", "keys", "prod.keys")
+				case "switch-firmware":
+					target = filepath.Join(p.paths.Firmware, "eden", "nand", "system", "Contents", "registered", "test.nca")
+				case "ps3-pup":
+					target = filepath.Join(p.paths.Firmware, "rpcs3", "PS3UPDAT.PUP")
+				}
+				if _, err := os.Stat(target); err != nil {
+					t.Fatal(err)
+				}
+				if repeat := submit(t, f, Request{Kind: "firmware_import", Firmware: &r}); repeat.State != "completed" {
+					t.Fatal("repeat import", repeat)
+				}
+			}
+			partials, _ := filepath.Glob(filepath.Join(f.setup.Paths.Cache, ".firmware-*"))
+			if len(partials) != 0 {
+				t.Fatal("firmware staging survived", partials)
+			}
+			games, err := f.m.Games(context.Background())
+			if err != nil || len(games) != 0 {
+				t.Fatal("firmware added game records", err)
+			}
+		})
+	}
+}
 
 func installedProfile(t *testing.T, adapter string) (*testLibrary, profileLayout) {
 	t.Helper()

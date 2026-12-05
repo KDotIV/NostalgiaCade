@@ -6,6 +6,23 @@ namespace NostalgiaCade.Tests;
 public class CabinetControlsTests
 {
     [Fact]
+    public void MenuPressRequiresReleaseAndAcceptsEverySubsequentPress()
+    {
+        var gesture = new MenuPressGesture();
+        const ushort accept = 0x1000;
+        Assert.Equal(0, gesture.Update(accept)); // held when the library gains focus
+        Assert.Equal(0, gesture.Update(0));
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(accept, gesture.Update(accept));
+            Assert.Equal(0, gesture.Update(accept)); // no repeating a held button
+            gesture.SuppressUntilReleased(); // a new dialog or screen opened
+            Assert.Equal(0, gesture.Update(accept));
+            Assert.Equal(0, gesture.Update(0));
+        }
+    }
+
+    [Fact]
     public void HoldRequiresReleaseThenDeliberateDurationAndDoesNotRepeat()
     {
         var gesture = new HoldGesture();

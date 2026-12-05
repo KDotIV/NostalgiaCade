@@ -44,6 +44,10 @@
     {
       "path": "sqlite/005_emulator_adapters.sql",
       "sha256": "2a845b8ed0a9a9e4a81b31cb4c892ee133591e0412926f29979f46006fd14461"
+    },
+    {
+      "path": "sqlite/006_game_metadata.sql",
+      "sha256": "ee26d996af44250af8ed5ecf8f9323e2886ef7899a9987a3c5f7e16dd28d36d4"
     }
   ]
 }

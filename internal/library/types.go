@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"github.com/KdotIV/NostalgiaCade/internal/gamemetadata"
 	"regexp"
 )
 
@@ -35,15 +36,16 @@ type Source struct {
 	AuthorizationURL string `json:"authorizationUrl,omitempty"`
 }
 type Entry struct {
-	InstalledBytes int64  `json:"installedBytes,omitempty"`
-	Reference      bool   `json:"reference,omitempty"`
-	ID             string `json:"id"`
-	Title          string `json:"title"`
-	EmulatorID     string `json:"emulatorId"`
-	Filename       string `json:"filename"`
-	SHA256         string `json:"sha256"`
-	Bytes          int64  `json:"bytes"`
-	Source         Source `json:"source"`
+	Metadata       gamemetadata.Details `json:"metadata,omitempty"`
+	InstalledBytes int64                `json:"installedBytes,omitempty"`
+	Reference      bool                 `json:"reference,omitempty"`
+	ID             string               `json:"id"`
+	Title          string               `json:"title"`
+	EmulatorID     string               `json:"emulatorId"`
+	Filename       string               `json:"filename"`
+	SHA256         string               `json:"sha256"`
+	Bytes          int64                `json:"bytes"`
+	Source         Source               `json:"source"`
 }
 type Manifest struct {
 	Version int     `json:"version"`
@@ -70,16 +72,18 @@ type Request struct {
 	Firmware *FirmwareRequest `json:"firmware,omitempty"`
 }
 type Game struct {
-	ID         string `json:"id"`
-	Title      string `json:"title"`
-	Path       string `json:"path"`
-	GenreID    string `json:"genreId"`
-	EmulatorID string `json:"emulatorId"`
-	Ownership  string `json:"ownership"`
-	Scope      string `json:"scope"`
-	SHA256     string `json:"sha256"`
-	Bytes      int64  `json:"bytes"`
-	ArtifactID string `json:"artifactId"`
+	Metadata   gamemetadata.Details `json:"metadata"`
+	Available  bool                 `json:"available"`
+	ID         string               `json:"id"`
+	Title      string               `json:"title"`
+	Path       string               `json:"path"`
+	GenreID    string               `json:"genreId"`
+	EmulatorID string               `json:"emulatorId"`
+	Ownership  string               `json:"ownership"`
+	Scope      string               `json:"scope"`
+	SHA256     string               `json:"sha256"`
+	Bytes      int64                `json:"bytes"`
+	ArtifactID string               `json:"artifactId"`
 }
 type Operation struct {
 	ID     string `json:"id"`

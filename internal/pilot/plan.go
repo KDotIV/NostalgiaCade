@@ -43,14 +43,24 @@ func PlanWithDownloads(ctx context.Context, db *sql.DB, genre string, bindings B
 		return p, fmt.Errorf("pilot workflow requires a draft release; use the production signed-manifest workflow for published suites")
 	}
 	p.Manifest.ID = "pilot-" + genre + "-v1"
-	rows, err := db.QueryContext(ctx, `SELECT e.game_key,g.title,COALESCE(g.release_year,0),p.slug,e.emulator_slug,g.players_max FROM catalog.suite_games s JOIN catalog.game_editions e ON e.id=s.edition_id JOIN catalog.games g ON g.id=e.game_id JOIN catalog.platforms p ON p.id=e.platform_id JOIN catalog.game_genres gg ON gg.game_id=g.id AND gg.genre_id=$2 WHERE s.release_id=$1 ORDER BY s.display_order`, p.ReleaseID, genre)
+	rows, err := db.QueryContext(ctx, `SELECT e.game_key,g.title,COALESCE(g.release_year,0),p.slug,e.emulator_slug,g.players_max,e.id,e.region,g.players_min,COALESCE(e.metadata->'presentation','{}') FROM catalog.suite_games s JOIN catalog.game_editions e ON e.id=s.edition_id JOIN catalog.games g ON g.id=e.game_id JOIN catalog.platforms p ON p.id=e.platform_id JOIN catalog.game_genres gg ON gg.game_id=g.id AND gg.genre_id=$2 WHERE s.release_id=$1 ORDER BY s.display_order`, p.ReleaseID, genre)
 	if err != nil {
 		return p, err
 	}
 	games := []Candidate{}
 	for rows.Next() {
 		g := Candidate{Genre: genre}
-		if err = rows.Scan(&g.Key, &g.Title, &g.Year, &g.Platform, &g.Emulator, &g.PlayersMax); err != nil {
+		var metadata []byte
+		if err = rows.Scan(&g.Key, &g.Title, &g.Year, &g.Platform, &g.Emulator, &g.PlayersMax, &g.Metadata.EditionID, &g.Metadata.Region, &g.Metadata.PlayersMin, &metadata); err != nil {
+			rows.Close()
+			return p, err
+		}
+		g.Metadata.Platform, g.Metadata.ReleaseYear, g.Metadata.PlayersMax = g.Platform, g.Year, g.PlayersMax
+		if err = json.Unmarshal(metadata, &g.Metadata); err != nil {
+			rows.Close()
+			return p, err
+		}
+		if err = g.Metadata.Validate(); err != nil {
 			rows.Close()
 			return p, err
 		}
@@ -95,7 +105,7 @@ func PlanWithDownloads(ctx context.Context, db *sql.DB, genre string, bindings B
 			p.Missing = append(p.Missing, g.Key+": import is unavailable or changed")
 			continue
 		}
-		p.Manifest.Games = append(p.Manifest.Games, library.Entry{ID: g.Key, Title: g.Title, EmulatorID: g.Emulator, Filename: b.Filename, SHA256: b.SHA256, Bytes: b.Bytes, Reference: b.Reference, Source: library.Source{Kind: "local", Path: b.Path}})
+		p.Manifest.Games = append(p.Manifest.Games, library.Entry{ID: g.Key, Title: g.Title, EmulatorID: g.Emulator, Metadata: g.Metadata, Filename: b.Filename, SHA256: b.SHA256, Bytes: b.Bytes, Reference: b.Reference, Source: library.Source{Kind: "local", Path: b.Path}})
 	}
 	p.AvailableEntries = len(p.Manifest.Games)
 	p.Partial = len(p.Missing) > 0
@@ -161,7 +171,7 @@ func PlanWithDownloads(ctx context.Context, db *sql.DB, genre string, bindings B
 // downloadEntry uses only approved, fully described game payloads. Research
 // metadata and save/firmware artifacts can never become a game download.
 func downloadEntry(ctx context.Context, db *sql.DB, game Candidate, resolvers ...func(context.Context, string) (string, error)) (library.Entry, bool, error) {
-	entry := library.Entry{ID: game.Key, Title: game.Title, EmulatorID: game.Emulator, Source: library.Source{Kind: "download", Authorized: true}}
+	entry := library.Entry{ID: game.Key, Title: game.Title, EmulatorID: game.Emulator, Metadata: game.Metadata, Source: library.Source{Kind: "download", Authorized: true}}
 	var artifactID string
 	err := db.QueryRowContext(ctx, `SELECT a.id,a.sha256,a.download_bytes,a.installed_bytes,l.filename,s.source_url FROM catalog.game_editions e JOIN catalog.game_edition_artifacts l ON l.edition_id=e.id JOIN catalog.artifacts a ON a.id=l.artifact_id JOIN catalog.artifact_sources s ON s.artifact_id=a.id WHERE e.game_key=$1 AND a.kind='game' AND a.permission_status='approved' AND s.mode='authorized_url' AND l.filename IS NOT NULL AND NOT l.reference_only ORDER BY a.created_at DESC,a.id,s.id LIMIT 1`, game.Key).Scan(&artifactID, &entry.SHA256, &entry.Bytes, &entry.InstalledBytes, &entry.Filename, &entry.Source.URL)
 	if err == sql.ErrNoRows {

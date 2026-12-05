@@ -29,6 +29,7 @@ func Load(args []string, getenv func(string) string, output io.Writer) (Config, 
 	c.DriveFolder = getenv("NCADE_DRIVE_FOLDER_ID")
 	c.PublicURL = getenv("NCADE_API_PUBLIC_URL")
 	c.DownloadSigningKey = getenv("NCADE_DOWNLOAD_SIGNING_KEY")
+	c.Admin.OperatorToken = getenv("NCADE_OPERATOR_TOKEN")
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:8090"
 	}
@@ -58,7 +59,7 @@ func (c Config) Validate() error {
 		return err
 	}
 	if c.DriveCredentials != "" || c.DriveFolder != "" || c.PublicURL != "" || c.DownloadSigningKey != "" {
-		if c.DriveCredentials == "" || !drive.ValidID(c.DriveFolder) || c.PublicURL == "" || len(c.DownloadSigningKey) < 32 || c.DownloadSigningKey == c.Admin.AdminToken {
+		if c.DriveCredentials == "" || !drive.ValidID(c.DriveFolder) || c.PublicURL == "" || len(c.DownloadSigningKey) < 32 || c.DownloadSigningKey == c.Admin.AdminToken || c.DownloadSigningKey == c.Admin.OperatorToken {
 			return fmt.Errorf("Drive requires service-account JSON, folder ID, public API URL and a separate download signing key")
 		}
 	}

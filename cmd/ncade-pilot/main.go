@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/KdotIV/NostalgiaCade/internal/catalogclient"
 	"github.com/KdotIV/NostalgiaCade/internal/database"
 	"github.com/KdotIV/NostalgiaCade/internal/pilot"
 )
@@ -146,7 +147,14 @@ func run() error {
 		}
 		return emit(out)
 	}
-	selection, err := pilot.PlanWithDownloads(ctx, db, *genre, bindings, *partial, pilot.APIResolver(os.Getenv("NCADE_CATALOG_API_URL"), os.Getenv("NCADE_CATALOG_API_TOKEN")))
+	resolveDownload := func(ctx context.Context, id string) (string, error) {
+		credentials, err := catalogclient.LoadCredentials(os.Getenv)
+		if err != nil {
+			return "", err
+		}
+		return credentials.Resolver()(ctx, id)
+	}
+	selection, err := pilot.PlanWithDownloads(ctx, db, *genre, bindings, *partial, resolveDownload)
 	if *action == "plan" {
 		if emitErr := emit(selection); emitErr != nil {
 			return emitErr

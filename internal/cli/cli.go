@@ -34,9 +34,19 @@ func readJSON(path string, out any) error {
 	}
 	return nil
 }
+
+// Preserve the original input handle through nested administrator commands.
+type terminalInput struct {
+	*bufio.Reader
+	source io.Reader
+}
+
 func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
 	runtime := runtimeClient{dataDir: defaultDataDir()}
-	input := bufio.NewReader(in)
+	input, ok := in.(*terminalInput)
+	if !ok {
+		input = &terminalInput{bufio.NewReader(in), in}
+	}
 	print := func(value any) error { e := json.NewEncoder(out); e.SetIndent("", "  "); return e.Encode(value) }
 	prompt := func(label string) (string, error) {
 		fmt.Fprint(out, label+": ")
@@ -58,6 +68,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	root.SetOut(out)
 	root.SetErr(out)
 	root.PersistentFlags().StringVar(&runtime.dataDir, "data-dir", runtime.dataDir, "Application state directory; content paths are selected by setup")
+	access := addCatalogCommands(root, ctx, input, out, prompt)
 	call := func(method string, params any) error {
 		var result any
 		if err := runtime.call(ctx, method, params, &result); err != nil {
@@ -152,8 +163,11 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	var catalogFile, packageSlug, archivePath string
 	readCatalog := func() (emucatalog.Catalog, error) {
 		if catalogFile == "" {
-			c := emucatalog.Builtin()
-			return c, c.Validate()
+			credentials, err := access()
+			if err != nil {
+				return emucatalog.Catalog{}, err
+			}
+			return credentials.Emulators(ctx)
 		}
 		f, err := os.Open(catalogFile)
 		if err != nil {
@@ -162,7 +176,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		defer f.Close()
 		return emucatalog.Read(f)
 	}
-	emulator.PersistentFlags().StringVar(&catalogFile, "catalog", "", "Reviewed catalog JSON exported by ncade-catalog; default is bundled snapshot")
+	emulator.PersistentFlags().StringVar(&catalogFile, "catalog", "", "Explicit offline catalog JSON; default is the authenticated catalog API")
 	emulator.AddCommand(&cobra.Command{Use: "catalog", Short: "Show reviewed versions and download sources", RunE: func(*cobra.Command, []string) error {
 		c, err := readCatalog()
 		if err != nil {
@@ -194,7 +208,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	add.Flags().StringVar(&profile.Executable, "exe", "", "Absolute path to the emulator executable")
 	add.Flags().StringVar(&profile.Version, "version", "", "Reviewed version label")
 	emulator.AddCommand(add)
-	addEmulatorOnboarding(emulator, ctx, runtime, out, prompt, call, submit)
+	addEmulatorOnboarding(emulator, ctx, &runtime, out, prompt, call, submit)
 	root.AddCommand(emulator)
 	var localPath, title, genre, emulatorID, key string
 	var reference bool
@@ -257,13 +271,16 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	download.Flags().StringVar(&downloadKey, "key", "", "Idempotency key")
 	root.AddCommand(download)
 	genres := &cobra.Command{Use: "genre", Short: "Plan or apply a remove-first managed collection switch"}
-	for _, action := range []string{"plan", "switch"} {
+	for _, action := range []string{"plan", "switch", "metadata"} {
 		var manifestFile, switchKey string
 		var yes bool
 		cmd := &cobra.Command{Use: action, RunE: func(*cobra.Command, []string) error {
 			var manifest library.Manifest
 			if err := readJSON(manifestFile, &manifest); err != nil {
 				return err
+			}
+			if action == "metadata" {
+				return call("library.metadata", manifest)
 			}
 			var plan library.Plan
 			if err := runtime.call(ctx, "library.plan", manifest, &plan); err != nil {
@@ -339,6 +356,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	session.AddCommand(ack)
 	root.AddCommand(session)
 	root.AddCommand(&cobra.Command{Use: "shutdown", Short: "Stop the core only when no operation or game is active", RunE: func(*cobra.Command, []string) error { return call("system.shutdown", nil) }})
+	addAdminCommands(root, ctx, &runtime, input, out, prompt, submit, access)
 	root.RunE = func(*cobra.Command, []string) error { return root.Help() }
 	return root.ExecuteContext(ctx)
 }
