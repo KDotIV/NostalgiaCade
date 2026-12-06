@@ -61,7 +61,7 @@ URLs, query strings, bodies and credentials. Treat signed URLs as temporary secr
 3. Call `POST /v1/admin/artifacts/{id}/download-ticket`. The response includes
    a scoped download URL valid for 24 hours, expiry, size and checksum.
 4. GET the URL without admin authentication. HEAD and one byte range are supported.
-   The cabinet verifies the download size/hash. Game 7z, RAR and tar+gzip archives
+   The cabinet verifies the download size/hash. Game ZIP, 7z, RAR and tar+gzip archives
    are measured and extracted into one supported launch image; the archive is
    removed afterward. Saves, settings and local imports retain their preservation
    rules. Passwords, external volumes and multiple playable images are unsupported.

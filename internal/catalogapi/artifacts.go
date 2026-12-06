@@ -62,7 +62,9 @@ func fileFormat(filename string) string {
 	}
 	return canonicalFormat(path.Ext(filename))
 }
-func gameArchive(format string) bool { return format == "7z" || format == "rar" || format == "tgz" }
+func gameArchive(format string) bool {
+	return format == "zip" || format == "7z" || format == "rar" || format == "tgz"
+}
 
 func (a ArtifactInput) gameRequest() bool {
 	return a.Name != "" || a.ReleaseID != "" || a.GenreID != "" || a.Platform != "" || a.EmulatorSlug != "" || a.DriveFileID != ""
@@ -85,7 +87,7 @@ func (a *ArtifactInput) validateGame() error {
 	}
 	a.Format = canonicalFormat(a.Format)
 	if !gameArchive(a.Format) && !emucatalog.SupportsGameImage(a.EmulatorSlug, "game."+a.Format) {
-		return fmt.Errorf("format must be a supported game image, 7z, rar or tar+gzip")
+		return fmt.Errorf("format must be a supported game image, zip, 7z, rar or tar+gzip")
 	}
 	if a.Kind == "" {
 		a.Kind = "game"

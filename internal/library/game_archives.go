@@ -2,6 +2,7 @@ package library
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"compress/gzip"
 	"context"
 	"database/sql"
@@ -24,7 +25,7 @@ const maxArchiveExtras int64 = 64 * 1024 * 1024
 // the extracted member, never to a renamed archive.
 func gameArchiveFormat(filename string) string {
 	name := strings.ToLower(filename)
-	for _, ext := range []string{".7z", ".rar", ".tar.gz", ".tgz", ".tagz"} {
+	for _, ext := range []string{".zip", ".7z", ".rar", ".tar.gz", ".tgz", ".tagz"} {
 		if strings.HasSuffix(name, ext) {
 			if ext == ".tgz" || ext == ".tagz" {
 				return ".tar.gz"
@@ -299,6 +300,29 @@ func (r contextReaderAt) ReadAt(p []byte, offset int64) (int, error) {
 
 func walkGameArchive(ctx context.Context, file *os.File, format string, visit archiveVisitor) error {
 	switch format {
+	case ".zip":
+		info, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		r, err := zip.NewReader(contextReaderAt{ctx, file}, info.Size())
+		if err != nil {
+			return err
+		}
+		if len(r.File) > 20000 {
+			return fail("invalid_archive", "archive has too many entries")
+		}
+		for _, f := range r.File {
+			if f.UncompressedSize64 > uint64(maxGameBytes) {
+				return fail("invalid_archive", "archive member exceeds 128 GiB")
+			}
+			// The shared visitor checks paths, types, sizes and available space.
+			// Reading every member to EOF also verifies its ZIP CRC checksum.
+			if err = visit(gameMember{f.Name, f.Mode(), int64(f.UncompressedSize64), f.Flags&1 != 0}, f.Open); err != nil {
+				return err
+			}
+		}
+		return nil
 	case ".7z":
 		info, err := file.Stat()
 		if err != nil {
@@ -378,5 +402,5 @@ func walkGameArchive(ctx context.Context, file *os.File, format string, visit ar
 			}
 		}
 	}
-	return fail("unsupported_format", "expected 7z, rar or tar+gzip archive")
+	return fail("unsupported_format", "expected zip, 7z, rar or tar+gzip archive")
 }

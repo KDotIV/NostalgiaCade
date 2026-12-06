@@ -170,20 +170,23 @@ func TestArtifactInput(t *testing.T) {
 func TestMinimalGameArtifactRequest(t *testing.T) {
 	base := `{"name":"Synthetic game","releaseId":"00000000-0000-0000-0000-000000000002","bytes":4,"genreId":"racing","platform":"ps2","emulatorSlug":"pcsx2","format":"7z","driveFileId":"file_123456789"}`
 	for _, tc := range []struct {
-		name, body string
-		status     int
+		name, body, filename string
+		status               int
 	}{
-		{"minimal", base, 201},
-		{"link", strings.Replace(base, `"driveFileId":"file_123456789"`, `"url":"https://drive.google.com/file/d/file_123456789/view"`, 1), 201},
-		{"size", strings.Replace(base, `"bytes":4`, `"bytes":5`, 1), 409},
-		{"format", strings.Replace(base, `"format":"7z"`, `"format":"iso"`, 1), 400},
-		{"emulator", strings.Replace(base, `"pcsx2"`, `"dolphin"`, 1), 400},
-		{"release", strings.Replace(base, `00000000-0000-0000-0000-000000000002`, `not-a-release`, 1), 400},
-		{"missing-file", strings.Replace(base, `,"driveFileId":"file_123456789"`, ``, 1), 400},
+		{"minimal", base, "game.7z", 201},
+		{"zip", strings.Replace(base, `"format":"7z"`, `"format":"zip"`, 1), "game.zip", 201},
+		{"uppercase-zip", strings.Replace(base, `"format":"7z"`, `"format":".ZIP"`, 1), "game.ZIP", 201},
+		{"zip-mismatch", strings.Replace(base, `"format":"7z"`, `"format":"zip"`, 1), "game.7z", 400},
+		{"link", strings.Replace(base, `"driveFileId":"file_123456789"`, `"url":"https://drive.google.com/file/d/file_123456789/view"`, 1), "game.7z", 201},
+		{"size", strings.Replace(base, `"bytes":4`, `"bytes":5`, 1), "game.7z", 409},
+		{"format", strings.Replace(base, `"format":"7z"`, `"format":"iso"`, 1), "game.7z", 400},
+		{"emulator", strings.Replace(base, `"pcsx2"`, `"dolphin"`, 1), "game.7z", 400},
+		{"release", strings.Replace(base, `00000000-0000-0000-0000-000000000002`, `not-a-release`, 1), "game.7z", 400},
+		{"missing-file", strings.Replace(base, `,"driveFileId":"file_123456789"`, ``, 1), "game.7z", 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &fakeStore{}
-			d := &fakeDrive{size: 4, checksum: strings.Repeat("a", 64), name: "game.7z"}
+			d := &fakeDrive{size: 4, checksum: strings.Repeat("a", 64), name: tc.filename}
 			h, err := newHandler(nil, s, Config{AdminToken: testToken, AdminSubject: "admin"}, DownloadOptions{d, "https://api.example.org", strings.Repeat("s", 64)})
 			if err != nil {
 				t.Fatal(err)
@@ -197,7 +200,7 @@ func TestMinimalGameArtifactRequest(t *testing.T) {
 				t.Fatal(w.Code, w.Body.String())
 			}
 			if tc.status == 201 {
-				if s.calls != 1 || s.input.Kind != "game" || s.input.Filename != "game.7z" || s.input.SHA256 != d.checksum || s.input.InstalledBytes != 0 {
+				if s.calls != 1 || s.input.Kind != "game" || s.input.Filename != d.name || s.input.Format != fileFormat(d.name) || s.input.SHA256 != d.checksum || s.input.InstalledBytes != 0 {
 					t.Fatal(s.input)
 				}
 				if strings.Contains(w.Body.String(), "permission") || strings.Contains(w.Body.String(), "license") {

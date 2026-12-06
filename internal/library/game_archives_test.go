@@ -2,10 +2,12 @@ package library
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,6 +71,33 @@ func tarFixture(t *testing.T, members ...tarMember) []byte {
 	return b.Bytes()
 }
 
+func zipFixture(t *testing.T, members ...tarMember) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for _, member := range members {
+		h := &zip.FileHeader{Name: member.name, Method: zip.Deflate}
+		h.SetMode(0600)
+		switch member.kind {
+		case tar.TypeDir:
+			h.SetMode(os.ModeDir | 0700)
+		case tar.TypeSymlink:
+			h.SetMode(os.ModeSymlink | 0600)
+		}
+		file, err := w.CreateHeader(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(file, member.body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
 func assertNoArchiveTemps(t *testing.T, f *testLibrary) {
 	t.Helper()
 	files, err := os.ReadDir(filepath.Join(f.setup.Paths.ROMs, "content"))
@@ -84,12 +113,14 @@ func assertNoArchiveTemps(t *testing.T, f *testLibrary) {
 
 func TestGameArchiveInstallAndSuiteRetention(t *testing.T) {
 	body := strings.Repeat("Synthetic NCade archive fixture. Not a real game.\n", 2048)
-	for _, ext := range []string{".7z", ".rar", ".tar.gz", ".tgz", ".tagz"} {
+	for _, ext := range []string{".zip", ".ZIP", ".7z", ".rar", ".tar.gz", ".tgz", ".tagz"} {
 		t.Run(ext, func(t *testing.T) {
 			f := fixture(t)
 			var data []byte
 			if ext == ".7z" || ext == ".rar" {
 				data = archiveFixture(t, ext)
+			} else if strings.EqualFold(ext, ".zip") {
+				data = zipFixture(t, tarMember{"folder/", "", tar.TypeDir}, tarMember{"folder/game.iso", body, tar.TypeReg}, tarMember{"README.txt", "Test data", tar.TypeReg})
 			} else {
 				data = tarFixture(t, tarMember{"folder/game.iso", body, tar.TypeReg}, tarMember{"README.txt", "Test data", tar.TypeReg})
 			}
@@ -156,52 +187,135 @@ func TestGameArchiveRejectsUnsafeOrAmbiguousContent(t *testing.T) {
 		{"wrong-emulator", []tarMember{{"game.nsp", "game", tar.TypeReg}}, 4, "unsupported_format"},
 		{"wrong-size", []tarMember{{"game.iso", "game", tar.TypeReg}}, 5, "size_mismatch"},
 	}
-	for _, tc := range tests {
+	for _, ext := range []string{".tgz", ".zip"} {
+		for _, tc := range tests {
+			if ext == ".zip" && tc.name == "hardlink" {
+				continue // ZIP has no tar-style hard-link entry.
+			}
+			t.Run(tc.name+ext, func(t *testing.T) {
+				f := fixture(t)
+				data := tarFixture(t, tc.members...)
+				if ext == ".zip" {
+					data = zipFixture(t, tc.members...)
+				}
+				e := archiveEntry(t, f, "game"+ext, data, tc.size)
+				op := submit(t, f, Request{Kind: "import", Import: &ImportRequest{Entry: e, GenreID: "racing"}})
+				if op.State != "failed" || !strings.Contains(op.Error, tc.code) {
+					t.Fatal(op)
+				}
+				games, err := f.m.Games(context.Background())
+				if err != nil || len(games) != 0 {
+					t.Fatal(games, err)
+				}
+				assertNoArchiveTemps(t, f)
+			})
+		}
+	}
+}
+
+func TestGameZipRejectsInvalidMembers(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func([]byte, int)
+		code   string
+	}{
+		{"encrypted", func(b []byte, central int) { b[central+8] |= 1 }, "unsafe_archive"},
+		{"crc", func(b []byte, central int) { b[central+16] ^= 1 }, "checksum"},
+		{"oversized-extras", func(b []byte, central int) {
+			copy(b[central+46:], "game.txt")
+			binary.LittleEndian.PutUint32(b[central+24:], uint32(maxArchiveExtras+1))
+		}, "invalid_archive"},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := fixture(t)
-			e := archiveEntry(t, f, "game.tgz", tarFixture(t, tc.members...), tc.size)
+			data := zipFixture(t, tarMember{"game.iso", "game", tar.TypeReg})
+			central := bytes.LastIndex(data, []byte{'P', 'K', 1, 2})
+			if central < 0 {
+				t.Fatal("missing ZIP central directory")
+			}
+			tc.change(data, central)
+			// The outer hash is valid; reject invalid content inside the ZIP.
+			e := archiveEntry(t, f, "game.zip", data, 0)
 			op := submit(t, f, Request{Kind: "import", Import: &ImportRequest{Entry: e, GenreID: "racing"}})
 			if op.State != "failed" || !strings.Contains(op.Error, tc.code) {
 				t.Fatal(op)
 			}
-			games, err := f.m.Games(context.Background())
-			if err != nil || len(games) != 0 {
-				t.Fatal(games, err)
+			assertNoArchiveTemps(t, f)
+		})
+	}
+	t.Run("zip64-size-limit", func(t *testing.T) {
+		f := fixture(t)
+		var b bytes.Buffer
+		w := zip.NewWriter(&b)
+		if _, err := w.CreateRaw(&zip.FileHeader{Name: "game.iso", Method: zip.Store, UncompressedSize64: uint64(maxGameBytes) + 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		e := archiveEntry(t, f, "game.zip", b.Bytes(), 0)
+		op := submit(t, f, Request{Kind: "import", Import: &ImportRequest{Entry: e, GenreID: "racing"}})
+		if op.State != "failed" || !strings.Contains(op.Error, "invalid_archive") {
+			t.Fatal(op)
+		}
+		assertNoArchiveTemps(t, f)
+	})
+}
+
+func TestGameArchiveDownloadIntegrityAndRetry(t *testing.T) {
+	for _, ext := range []string{".7z", ".zip"} {
+		t.Run(ext, func(t *testing.T) {
+			f := fixture(t)
+			var valid []byte
+			if ext == ".zip" {
+				valid = zipFixture(t, tarMember{"game.iso", strings.Repeat("Synthetic NCade archive fixture. Not a real game.\n", 2048), tar.TypeReg})
+			} else {
+				valid = archiveFixture(t, ext)
+			}
+			e := downloadable(archiveEntry(t, f, "game"+ext, valid, archiveFixtureBytes))
+			payload := bytes.Repeat([]byte("x"), len(valid))
+			f.m.httpClient = &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: 200, ContentLength: int64(len(payload)), Body: io.NopCloser(bytes.NewReader(payload)), Header: make(http.Header)}, nil
+			})}
+			op := submit(t, f, Request{Kind: "import", Import: &ImportRequest{Entry: e, GenreID: "racing"}})
+			if op.State != "failed" || !strings.Contains(op.Error, "hash_mismatch") {
+				t.Fatal(op)
 			}
 			assertNoArchiveTemps(t, f)
+			payload = valid
+			op, err := f.m.Retry(context.Background(), op.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if op = waitOperation(t, f.m, op); op.State != "completed" {
+				t.Fatal(op)
+			}
+			assertNoArchiveTemps(t, f)
+			// Persistent imports are retained when a different managed suite is installed.
+			games, err := f.m.Games(context.Background())
+			if err != nil || len(games) != 1 || games[0].Scope != "local" {
+				t.Fatal(games, err)
+			}
+			switchTo(t, f, "fighting", entry(t, f, "replacement", "different game"))
+			if err := verifyFile(context.Background(), games[0].Path, archiveFixtureSHA, archiveFixtureBytes); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
 
-func TestGameArchiveDownloadIntegrityAndRetry(t *testing.T) {
+func TestGameZipCancellation(t *testing.T) {
 	f := fixture(t)
-	valid := archiveFixture(t, ".7z")
-	e := downloadable(archiveEntry(t, f, "game.7z", valid, archiveFixtureBytes))
-	payload := bytes.Repeat([]byte("x"), len(valid))
-	f.m.httpClient = &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: 200, ContentLength: int64(len(payload)), Body: io.NopCloser(bytes.NewReader(payload)), Header: make(http.Header)}, nil
-	})}
-	op := submit(t, f, Request{Kind: "import", Import: &ImportRequest{Entry: e, GenreID: "racing"}})
-	if op.State != "failed" || !strings.Contains(op.Error, "hash_mismatch") {
-		t.Fatal(op)
-	}
-	assertNoArchiveTemps(t, f)
-	payload = valid
-	op, err := f.m.Retry(context.Background(), op.ID)
+	e := archiveEntry(t, f, "game.zip", zipFixture(t, tarMember{"game.iso", "game", tar.TypeReg}), 4)
+	file, err := os.Open(e.Source.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if op = waitOperation(t, f.m, op); op.State != "completed" {
-		t.Fatal(op)
-	}
-	assertNoArchiveTemps(t, f)
-	// Persistent imports are retained when a different managed suite is installed.
-	games, err := f.m.Games(context.Background())
-	if err != nil || len(games) != 1 || games[0].Scope != "local" {
-		t.Fatal(games, err)
-	}
-	switchTo(t, f, "fighting", entry(t, f, "replacement", "different game"))
-	if err := verifyFile(context.Background(), games[0].Path, archiveFixtureSHA, archiveFixtureBytes); err != nil {
+	defer file.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = f.m.extractGameArchive(ctx, file, ".zip", "dolphin", 4, io.Discard, f.setup.Paths.ROMs)
+	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }

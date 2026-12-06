@@ -88,7 +88,10 @@ Supported console/emulator pairs are ps1/duckstation, ps2/pcsx2,
 gamecube/dolphin, wii/dolphin and switch/eden, with the platform and emulator
 release present in the catalog. RPCS3 folder games continue to use local references.
 
-Game archives support `.7z`, `.rar`, `.tar.gz`, `.tgz` and `.tagz`.
+Game archives support `.zip`, `.7z`, `.rar`, `.tar.gz`, `.tgz` and `.tagz`.
+For a ZIP upload, use `format: "zip"` and the ZIP file's byte count; the
+extracted image is measured during installation. ZIP support does not convert
+BIN/CUE disc sets or turn RPCS3 folders into a supported single-image artifact.
 Use `format: "tgz"` for tar+gzip (the API also normalizes `tar.gz` and
 `tagz`). The cabinet measures the one supported image, checks available space,
 extracts and hashes it, then removes the temporary archive. No ISO conversion is
