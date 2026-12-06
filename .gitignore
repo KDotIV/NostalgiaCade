@@ -18,4 +18,7 @@ postman/*
 scripts/Copy-AzureAdminToken.ps1
 NostalgiaCade.code-workspace
 internal/library/testdata/archives/*
+!internal/library/testdata/archives/README.md
+!internal/library/testdata/archives/game.7z
+!internal/library/testdata/archives/game.rar
 examples/*
