@@ -13,6 +13,8 @@
 !internal/drive/**
 !internal/emucatalog/
 !internal/emucatalog/**
+!internal/gamemetadata/
+!internal/gamemetadata/**
 !internal/postgres/
 !internal/postgres/**
 !Dockerfile

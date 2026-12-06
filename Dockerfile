@@ -9,6 +9,7 @@ COPY internal/apihost ./internal/apihost
 COPY internal/catalogapi ./internal/catalogapi
 COPY internal/drive ./internal/drive
 COPY internal/emucatalog ./internal/emucatalog
+COPY internal/gamemetadata ./internal/gamemetadata
 COPY internal/postgres ./internal/postgres
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
