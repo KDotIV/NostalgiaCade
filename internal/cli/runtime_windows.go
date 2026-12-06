@@ -10,7 +10,23 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
+
+// Read the saved per-user cabinet selection even when the launcher has an older
+// environment snapshot. Explicit process overrides and --data-dir still win.
+func savedDataDir() string {
+	key, err := registry.OpenKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer key.Close()
+	path, _, err := key.GetStringValue("NCADE_DATA_DIR")
+	if err != nil {
+		return ""
+	}
+	return path
+}
 
 func hideConsole(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} }
 

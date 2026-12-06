@@ -49,7 +49,9 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     public int RunningProcessId => _currentSession?.State == "running" && _currentSession.Purpose == "game" ? _currentSession.Pid : 0;
 
     public MainViewModel() : this(new CoreSession(
-        Environment.GetEnvironmentVariable("NCADE_DATA_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NostalgiaCade"),
+        Environment.GetEnvironmentVariable("NCADE_DATA_DIR")
+            ?? (OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable("NCADE_DATA_DIR", EnvironmentVariableTarget.User) : null)
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NostalgiaCade"),
         Environment.GetEnvironmentVariable("NCADE_CORE_PATH") ?? Path.Combine(AppContext.BaseDirectory, "core", "ncade-core.exe")), automaticSetup: true) { }
 
     public MainViewModel(CoreSession session, Func<string, bool, CancellationToken, Task>? adminConsole = null, bool automaticSetup = false)

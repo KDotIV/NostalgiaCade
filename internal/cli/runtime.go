@@ -24,6 +24,9 @@ func defaultDataDir() string {
 	if p := os.Getenv("NCADE_DATA_DIR"); p != "" {
 		return p
 	}
+	if p := savedDataDir(); p != "" {
+		return p
+	}
 	return filepath.Join(os.Getenv("LOCALAPPDATA"), "NostalgiaCade")
 }
 func (r runtimeClient) discover(ctx context.Context) (*ipc.Client, error) {

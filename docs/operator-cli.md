@@ -60,6 +60,14 @@ $env:NCADE_DATA_DIR = 'C:/.ncade'
 
 Use the same `NCADE_DATA_DIR` on subsequent launches and for both the desktop and CLI. Changing it selects a different cabinet database; it does not relocate an existing installation.
 
+On Windows, save the cabinet selection once with
+`[Environment]::SetEnvironmentVariable('NCADE_DATA_DIR', 'C:\.ncade', 'User')`.
+The desktop and CLI read this saved user setting when there is no process override,
+including when Explorer or an IDE still has an older environment. Subsequent
+desktop launches need no script. The CLI's explicit `--data-dir` takes priority.
+Use the database that owns the content folders; an existing root cannot be claimed
+by a second cabinet database. Changing ownership markers is not a migration.
+
 ### Emulator and firmware setup without games
 
 [setup-emulators-only.json](../examples/setup-emulators-only.json) targets `C:/.ncade` and installs the reviewed Dolphin, DuckStation, PCSX2, RPCS3 and Eden packages. It creates emulator, ROM, firmware, save, settings and cache folders, then prepares each isolated emulator profile. It never submits a game import or suite switch, and preserves existing games and saves.
