@@ -4,18 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"embed"
 	"fmt"
 	"io/fs"
 	"sort"
 	"strings"
 )
-
-// The tracked README keeps this directory embeddable in public checkouts.
-// Release builds require the private SQL bundle (scripts/Private-Migrations.ps1).
-//
-//go:embed migrations
-var migrations embed.FS
 
 type MigrationResult struct {
 	Version string   `json:"version"`

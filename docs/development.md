@@ -1,6 +1,6 @@
 # Development guide
 
-Updated December 5, 2026 for the mech-style player view, suite onboarding and catalog metadata delivery. This document describes executable behavior; the other architecture documents also include future milestones. See the [operator workflow and examples](operator-cli.md).
+Updated December 6, 2026 for the player view, suite onboarding, catalog metadata delivery and local launcher reconciliation. This document describes executable behavior; the other architecture documents also include future milestones. See the [operator workflow and examples](operator-cli.md) and [alpha readiness requirements](alpha-readiness.md).
 
 ## Project map
 
@@ -12,7 +12,7 @@ Updated December 5, 2026 for the mech-style player view, suite onboarding and ca
 | `cmd/ncade-api`, `internal/apihost` | Thin HTTP entry point, environment configuration, health probes and shutdown |
 | `internal/catalogapi`, `internal/postgres` | Admin catalog handlers and remote connection pooling |
 | `internal/core` | Cabinet status/catalog queries |
-| `internal/library` | Storage setup, imports/downloads, durable switching and Dolphin sessions |
+| `internal/library` | Storage setup, imports/downloads, durable switching and Dolphin/DuckStation/PCSX2/RPCS3/Eden sessions |
 | `internal/gamemetadata` | Shared typed presentation metadata carried from catalog editions to local games |
 | `internal/cli`, `cmd/ncade` | Operator commands and first-run console guide; mutations go through IPC |
 | `internal/ipc` | Transport, framing and JSON-RPC dispatch |
@@ -27,11 +27,19 @@ The unused root Cobra scaffold was removed. Each `cmd/<name>` is a separate exec
 Open `NostalgiaCade.slnx` for C# development. The Go module remains at the repository root. Use PowerShell 7 on Windows x64:
 
 ```powershell
-./scripts/Build.ps1
+./scripts/Build.ps1 -Target Desktop
 ./scripts/Run.ps1
 ```
 
-Build produces `artifacts/bin/ncade-core.exe`, `artifacts/bin/ncade.exe`, `artifacts/bin/ncade-migrate.exe`, `artifacts/bin/ncade-catalog.exe`, `artifacts/bin/ncade-pilot.exe`, and the desktop under `src/NostalgiaCade.Desktop/bin/Debug/net10.0`. Only core and operator CLI are copied into the desktop's `core` subdirectory; migration, catalog publishing and PostgreSQL-backed pilot installation remain admin tools. Keep that folder beside the desktop. A direct .NET build without first building Go cannot produce a runnable cabinet bundle.
+To reopen an existing local cabinet, use `./scripts/Run.ps1 -DataDir 'C:\.ncade'`. The launcher prints the selected application-state directory and passes it to the desktop and its onboarding CLI. Selection precedence is `-DataDir`, the process `NCADE_DATA_DIR`, a repository-root `.ncade.local.json`, the saved Windows user `NCADE_DATA_DIR`, then the usual `%LOCALAPPDATA%/NostalgiaCade` default. Copy `examples/run.local.example.json` to `.ncade.local.json` and edit `dataDir` to remember a local preference. This file is Git-ignored, accepts only the local directory setting, and is read only by `Run.ps1`; build, PostgreSQL migration/catalog tools and Azure deployment configuration do not read it. The launcher restores the previous process `NCADE_DATA_DIR` when it exits.
+
+Normal startup opens the desktop directly, allowing its first-run `admin --onboard` flow to handle storage and suite setup. Use `-NoBuild` with compatible existing binaries, or `-NoBuild -SetupOnly` to run/check only the storage guide without opening the desktop. The storage-only option retains the CLI error and identifies the selected data directory and diagnostic log on failure. Selecting an existing library's data directory skips an already-completed storage guide; entering its content folders into another cabinet's guide does not move or adopt that library.
+
+`Build.ps1 -Target Desktop` builds `ncade-core.exe`, `ncade.exe` and the desktop, requiring only SQLite migrations. `-Target Api` builds only `ncade-api.exe` without private SQL. `-Target Admin` builds migration/catalog/pilot tools and requires the complete bundle; `-Target All` retains the former combined build and remains the default for compatibility. `Run.ps1` selects `Desktop` explicitly. Only core and operator CLI are copied into the desktop's `core` subdirectory under `src/NostalgiaCade.Desktop/bin/Debug/net10.0`; cabinet executables use `ncade_desktop` to embed only SQLite assets. Keep that folder beside the desktop. A direct .NET build without first building Go cannot produce a runnable cabinet bundle.
+
+Build targets that need SQL first restore their pinned dialect packages from the [private artifact feed](artifact-feeds.md) when assets are missing. A verified complete local migration tree needs no feed connection. Authenticate once with Azure CLI/Azure DevOps; never put a PAT in the repository, command arguments or cabinet configuration. Package versions and migration checksums are reviewed source inputs. `Test-MigrationFeed.ps1` verifies the restore/publish contract using synthetic packages and a fake Azure CLI; it does not prove live publication.
+
+For realistic local catalog data, use the [sanitized snapshot workflow](local-snapshots.md). It restores a received package into isolated Docker PostgreSQL and launches a local metadata-only API without QA/production credentials or migration replay. This is separate from native cabinet SQLite and fresh-schema/upgrade migration tests.
 
 `Environment.ps1` puts dependency/build caches in ignored `.cache`, enables Go toolchain selection, and disables .NET/Avalonia build telemetry. NuGet dependencies use lock files; Go uses `go.sum`. Do not commit caches, database files, logs, binaries or secrets. Release builds use `./scripts/Build.ps1 -Configuration Release`; installer signing and size measurements remain release work.
 
@@ -55,7 +63,7 @@ Windows named-pipe access is restricted to the current Windows user and rejects 
 
 ## Database migrations
 
-A fresh checkout needs the privately supplied, checksum-verified SQL bundle before a full desktop build. See [private migration delivery](private-migrations.md). `Build.ps1` fails early if it is missing. The independent API build and container do not require this bundle. See [local/Azure hosting](api-hosting.md) and [Postman requests](../postman/README.md).
+A desktop source build needs the privately supplied, checksum-verified SQLite assets; PostgreSQL files are not a cabinet prerequisite. Admin/all builds and canonical migration tests use the complete bundle. See [private migration delivery](private-migrations.md). API builds and snapshot restore require no private migrations. See [local/Azure hosting](api-hosting.md) and [API requests](catalog-admin-api.md).
 
 SQL files are embedded in the core and migration CLI. SQLite migrations run before pipe discovery, with WAL, foreign keys and a busy timeout. Tables cover genres, settings, games, artifacts, operations/steps, active-suite state, emulator profiles and play sessions. Migration 003 upgrades the foundation without editing its applied files, retaining existing local rows and permitting multiple entries to share one artifact.
 
@@ -82,7 +90,11 @@ Migrations run in lexical filename order in one transaction. SQLite uses `BEGIN 
 ## Verification
 
 ```powershell
-./scripts/Test.ps1
+./scripts/Test-Run.ps1         # Isolated launcher checks; no private SQL or cabinet needed
+./scripts/Test.ps1 -Target Api
+./scripts/Test.ps1 -Target Desktop
+./scripts/Test-SnapshotIntegration.ps1 # Opt-in Docker, synthetic dump; no private SQL
+./scripts/Test.ps1 -Target All
 ./scripts/Test-Postgres.ps1
 # For a nonstandard local PostgreSQL installation:
 ./scripts/Test-Postgres.ps1 -PostgresBin 'D:/PostgreSQL/16/bin'
@@ -92,6 +104,6 @@ The PostgreSQL script initializes a fresh cluster under `.cache/postgres-tests/<
 
 Tests cover migration upgrade/rollback/checksums, constraints, IPC behavior, setup/import, remove-first ordering, retention, cancellation and recovery. A synthetic Win32 process tests Dolphin argument boundaries, graceful exit and reconnecting a live game after a core crash. UI checks render populated XAML using Avalonia's headless Skia backend and save previews to `artifacts/preview`. The fixture executable is built by Test.ps1 and is never bundled with the desktop.
 
-The current changes were checked with the local Go/C# build, integration tests and isolated PostgreSQL tests. Physical cabinet gamepad/peripheral, emulator focus and installer tests remain required; headless rendering does not establish those capabilities. The V3 private bundle secret is configured in GitHub, but the current local changes have not been pushed or run in GitHub Actions.
+Upstream `0f7b3ca` passed all five jobs in [Foundation checks run 23](https://github.com/KDotIV/NostalgiaCade/actions/runs/47604880557), including private migration import, desktop/IPC/rendering and isolated PostgreSQL checks. The local launcher now has 21 disposable-fixture regression scenarios, also invoked by `Test.ps1`; they cover dispatch, path precedence, invalid configuration and environment restoration without opening a real cabinet. See the [integration handoff](handoffs/2026-12-06-main-integration.md) for local validation and the missing migration prerequisite. Physical cabinet gamepad/peripheral, emulator focus and installer tests remain required; headless rendering does not establish those capabilities.
 
 Framework references: [Avalonia headless testing](https://docs.avaloniaui.net/docs/testing/setting-up-the-headless-platform), [Avalonia xUnit integration](https://docs.avaloniaui.net/docs/testing/headless-xunit), [go-winio](https://github.com/microsoft/go-winio), [pgx](https://github.com/jackc/pgx).

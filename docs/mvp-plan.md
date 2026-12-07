@@ -1,10 +1,10 @@
 # MVP scope and delivery plan
 
-Status: design baseline, November 10, 2026. Architecture choices are recommendations; the product decisions below reflect the user's answers.
+Status: original product scope with implementation context updated December 6, 2026. Architecture choices include future recommendations; the product decisions below reflect the user's answers. Use [alpha readiness and remaining requirements](alpha-readiness.md) for the current release gates.
 
-Implementation update: the first foundation slice now provides Avalonia, the Go core, named-pipe IPC and SQLite/PostgreSQL migrations. See [current implementation and verification](development.md). The broader proof items below (physical Windows 11/controller tests, first emulator launch, hosted API contract and installer measurements) remain tracked work; no multiplayer server has been implemented.
+Implementation update: Avalonia, the Go core, named-pipe IPC, SQLite/PostgreSQL migrations, hosted admin/operator catalog API and private Drive delivery are implemented. See [current implementation and verification](development.md). Installed-app cloud suite selection, release packaging and current-build physical cabinet/peripheral acceptance remain tracked work; no multiplayer server has been implemented.
 
-Local installation/play update: CLI storage setup, raw-file copy/reference imports, authorized downloads, remove-first genre switching, cancellation/retry and the Dolphin session adapter are implemented. Automated tests exercise two synthetic collections, persistent-file retention and Win32 process recovery. Actual Dolphin gameplay/peripheral validation still requires supplied executable/content. See [operator instructions and exact limits](operator-cli.md); multiplayer stays last.
+Local installation/play update: CLI storage setup, copy/reference imports, authorized downloads, supported single-image archive extraction, remove-first genre switching, cancellation/retry and five emulator adapters are implemented. Desktop-owned onboarding still consumes prepared JSON. Automated checks and earlier manual gameplay tests are foundations for a new acceptance pass, not proof that every catalog entry or peripheral is ready. See [operator instructions and exact limits](operator-cli.md); multiplayer stays last.
 
 ## Confirmed decisions
 
@@ -44,7 +44,7 @@ Twenty entries is a curated collection size, not a guarantee that 20 files are a
 
 Aim for distinct selections by assigning each title a primary curation genre, while allowing multiple genre tags in the schema. If a title appears in two suites, treat it as one shared edition/artifact rather than duplicating its files. Track the original release year and the exact selected platform/region/edition separately.
 
-The 100-title shortlist has not yet been researched or populated. Do not present draft slots as selected games. The upcoming catalog pass should use official release/platform information and emulator compatibility records, with reception/history as an editorial input rather than claiming an objective universal "top 20."
+The 100-title draft shortlist has been researched and populated; see [catalog research](catalog-research.md). It still needs exact-edition compatibility, source/prerequisite and cabinet-input validation before publication as installable suites. Continue using official release/platform information and emulator compatibility records, with reception/history as an editorial input rather than claiming an objective universal "top 20."
 
 ## Curation process
 

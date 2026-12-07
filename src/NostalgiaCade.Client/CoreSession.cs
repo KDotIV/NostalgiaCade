@@ -51,6 +51,7 @@ public sealed class CoreSession(string dataDirectory, string executablePath) : I
                 start.Environment.Remove("NCADE_DOWNLOAD_SIGNING_KEY");
                 start.Environment.Remove("NCADE_CATALOG_API_TOKEN");
                 start.Environment.Remove("NCADE_OPERATOR_TOKEN");
+                BuildCredentials.RemoveFrom(start);
                 start.ArgumentList.Add(DataDirectory);
                 _startupError = null;
                 _ownedProcess = new Process { StartInfo = start };

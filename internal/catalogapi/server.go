@@ -23,7 +23,12 @@ type artifactStore interface {
 	CreateArtifact(context.Context, ArtifactInput, string) (Artifact, error)
 	GetArtifact(context.Context, string) (Artifact, error)
 }
-type Config struct{ AdminToken, AdminSubject, OperatorToken string }
+type Config struct {
+	AdminToken, AdminSubject, OperatorToken string
+	// ReadOnlySnapshot is an opt-in local metadata test mode. In particular,
+	// emulator discovery must not refresh remote URLs from a restored snapshot.
+	ReadOnlySnapshot bool
+}
 
 func (c Config) Validate() error {
 	if len(c.AdminToken) < 32 || strings.TrimSpace(c.AdminToken) != c.AdminToken || strings.ContainsAny(c.AdminToken, " \t\r\n") || strings.TrimSpace(c.AdminSubject) == "" {
@@ -192,6 +197,10 @@ func newHandler(db *sql.DB, store artifactStore, config Config, options ...Downl
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if strings.HasPrefix(r.URL.Path, "/v1/downloads/") {
+			if config.ReadOnlySnapshot {
+				problem(w, 403, "artifact delivery is disabled for local snapshots")
+				return
+			}
 			content.ServeHTTP(w, r)
 			return
 		}
@@ -207,6 +216,10 @@ func newHandler(db *sql.DB, store artifactStore, config Config, options ...Downl
 		// Authorize registered routes, not arbitrary URL prefixes or role headers.
 		_, pattern := mux.Handler(r)
 		operatorRead := r.Method == http.MethodGet && strings.HasPrefix(pattern, "GET /v1/catalog/")
+		if config.ReadOnlySnapshot && (!operatorRead || pattern == "GET /v1/catalog/emulators") {
+			problem(w, 403, "local snapshot mode permits catalog metadata reads only; installation and remote release refresh are disabled")
+			return
+		}
 		operatorTicket := pattern == "POST /v1/operator/artifacts/{id}/download-ticket"
 		if !isAdmin && !operatorRead && !operatorTicket {
 			problem(w, 403, "Sengoku-Admin access required for this operation")

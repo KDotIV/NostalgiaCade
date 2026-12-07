@@ -60,6 +60,10 @@ $env:NCADE_DATA_DIR = 'C:/.ncade'
 
 Use the same `NCADE_DATA_DIR` on subsequent launches and for both the desktop and CLI. Changing it selects a different cabinet database; it does not relocate an existing installation.
 
+For the development launcher, `./scripts/Run.ps1 -DataDir 'C:\.ncade'` selects the existing cabinet for the desktop and its onboarding terminal. To remember it per checkout, copy `examples/run.local.example.json` to the Git-ignored `.ncade.local.json` at the repository root. Precedence is explicit `-DataDir`, process `NCADE_DATA_DIR`, local JSON, saved Windows user `NCADE_DATA_DIR`, then the application default. This JSON preference affects only `Run.ps1`; direct executable launches use their normal flag/environment settings. Build and Azure/PostgreSQL tooling do not read the local JSON.
+
+Normal launch lets the desktop open `admin --onboard`; it does not run a separate storage guide first. `./scripts/Run.ps1 -NoBuild -SetupOnly` checks/runs storage setup without opening the desktop or installing a suite. `-NoBuild` requires existing binaries compatible with this checkout. The launcher restores the prior process data-directory setting when it exits.
+
 On Windows, save the cabinet selection once with
 `[Environment]::SetEnvironmentVariable('NCADE_DATA_DIR', 'C:\.ncade', 'User')`.
 The desktop and CLI read this saved user setting when there is no process override,
@@ -70,7 +74,7 @@ by a second cabinet database. Changing ownership markers is not a migration.
 
 ### Emulator and firmware setup without games
 
-[setup-emulators-only.json](../examples/setup-emulators-only.json) targets `C:/.ncade` and installs the reviewed Dolphin, DuckStation, PCSX2, RPCS3 and Eden packages. It creates emulator, ROM, firmware, save, settings and cache folders, then prepares each isolated emulator profile. It never submits a game import or suite switch, and preserves existing games and saves.
+The private QA bundle `examples/setup-emulators-only.json` is supplied separately and is not included in a fresh checkout. Obtain that reviewed bundle before using the command below, or prepare an explicit setup bundle following the supported CLI contract. The QA bundle targets `C:/.ncade` and installs the reviewed Dolphin, DuckStation, PCSX2, RPCS3 and Eden packages. It creates emulator, ROM, firmware, save, settings and cache folders, then prepares each isolated emulator profile. It never submits a game import or suite switch, and preserves existing games and saves.
 
 For a fresh E2E installation with state and content under the same root, build first, then run:
 

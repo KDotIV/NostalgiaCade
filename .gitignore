@@ -4,6 +4,7 @@
 **/obj/
 /.vs/
 /.idea/
+/.ncade.local.json
 .env
 .env.*
 !.env.example
@@ -12,8 +13,10 @@
 *.db-wal
 *.log
 *.user
-**/migrations/*
+**/migrations/**
 !internal/database/migrations/README.md
+!internal/database/migrations/sqlite/
+!internal/database/migrations/sqlite/README.md
 postman/*
 scripts/Copy-AzureAdminToken.ps1
 NostalgiaCade.code-workspace
@@ -22,3 +25,4 @@ internal/library/testdata/archives/*
 !internal/library/testdata/archives/game.7z
 !internal/library/testdata/archives/game.rar
 examples/*
+!examples/run.local.example.json

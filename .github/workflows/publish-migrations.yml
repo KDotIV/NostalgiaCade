@@ -1,0 +1,46 @@
+name: Publish private migration packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      dialect:
+        description: Packages to publish at the exact versions in the reviewed lock file
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - sqlite
+          - postgres
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    environment: private-build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The protected bundle is the initial publishing source. Future migrations
+      # require updating that trusted input and the reviewed version/hash pins.
+      - name: Import verified publication source
+        shell: pwsh
+        env:
+          NCADE_MIGRATIONS_ZIP_BASE64: ${{ secrets.NCADE_MIGRATIONS_ZIP_BASE64_V3 }}
+        run: ./scripts/Private-Migrations.ps1 -Action Import
+      - name: Install Azure Artifacts tooling
+        shell: pwsh
+        run: |
+          az extension add --name azure-devops --only-show-errors
+          if ($LASTEXITCODE) { throw 'Azure DevOps extension installation failed.' }
+      - name: Publish reviewed immutable packages to private feed
+        shell: pwsh
+        env:
+          AZURE_DEVOPS_EXT_PAT: ${{ secrets.NCADE_ARTIFACTS_PUBLISH_PAT }}
+          NCADE_PUBLISH_DIALECT: ${{ inputs.dialect }}
+        run: ./scripts/Migration-Feed.ps1 -Action Publish -Dialect $env:NCADE_PUBLISH_DIALECT

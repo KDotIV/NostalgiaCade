@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "snapshotId": "qa-catalog-2026-12-06",
+  "postgresMajor": 16,
+  "sourceCommit": "0f7b3ca25fffc3ab25c8ef53d11f5dad09626fde",
+  "schemaVersion": "006_game_registration.sql",
+  "createdUtc": "2026-12-06T12:00:00Z",
+  "sanitizationVersion": "catalog-metadata-v1",
+  "downloadsDisabled": true,
+  "dump": {
+    "file": "catalog.dump",
+    "bytes": 12345,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

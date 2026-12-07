@@ -180,7 +180,8 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         var executable = Path.Combine(AppContext.BaseDirectory, "core", "ncade.exe");
         if (!File.Exists(executable)) throw new FileNotFoundException("The cabinet administrator terminal is missing from this installation.");
-        var start = new ProcessStartInfo(executable) { UseShellExecute = true };
+        var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = false };
+        BuildCredentials.RemoveFrom(start);
         start.ArgumentList.Add("--data-dir"); start.ArgumentList.Add(dataDirectory); start.ArgumentList.Add("admin");
         if (onboard) start.ArgumentList.Add("--onboard");
         using var process = Process.Start(start) ?? throw new IOException("Could not open the administrator terminal.");

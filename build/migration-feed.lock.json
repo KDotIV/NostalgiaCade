@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "provider": "azure-artifacts",
+  "organization": "https://dev.azure.com/BattleLedger",
+  "project": "Sengoku",
+  "feed": "sengoku-private",
+  "scope": "project",
+  "packages": {
+    "sqlite": {
+      "name": "ncade-migrations-sqlite",
+      "version": "3.0.0",
+      "migrationSetSha256": "edb21d28888d8b51d1761e40806556ffd4d3ba07c57ce6d0872a70f9938d7b31"
+    },
+    "postgres": {
+      "name": "ncade-migrations-postgres",
+      "version": "3.0.0",
+      "migrationSetSha256": "5260f7878c50490a047bece750c9c781e74ead5fbee461f9dcc73a9aa4e16313"
+    }
+  }
+}

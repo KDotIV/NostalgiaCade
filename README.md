@@ -2,14 +2,15 @@
 
 NostalgiaCade is being designed as a managed arcade library for commercial cabinets and venues. Operators select a curated genre locally or through a central dashboard; a Go application core installs its dependencies, guides hardware setup, and launches games through supported emulators.
 
-**Status: consolidated PostgreSQL catalog and Sengoku-Admin artifact API implemented, November 11, 2026.** The Avalonia desktop connects to the Go core over a Windows named pipe. CLI guides select storage paths and onboard BIOS/firmware. Operators can import/reference games, download authorized raw files, launch/exit Dolphin, DuckStation, PCSX2, RPCS3 and Eden, and switch genre collections with old-game removal first. The admin-side pilot coordinator reads 100 draft catalog entries and reviewed emulator packages from PostgreSQL, then records installation operations in local journals. No ROMs, BIOS, keys or emulator binaries are included in the repository.
+**Status: operator API access, Drive delivery, archive extraction and desktop-owned CLI onboarding implemented; local startup reconciled December 6, 2026.** The Avalonia desktop connects to the Go core over a Windows named pipe. CLI guides select storage paths and onboard BIOS/firmware. Operators can import/reference games, download authorized content, launch/exit Dolphin, DuckStation, PCSX2, RPCS3 and Eden, and switch genre collections with old-game removal first. The admin-side pilot coordinator reads the 100-entry draft catalog and produces installation plans; local journals record installation work. The normal onboarding flow still needs prepared JSON. See the [remaining alpha requirements](docs/alpha-readiness.md) for the installer → operator API key → CLI suite selection → working station release target. No ROMs, BIOS, keys or emulator binaries are included in the repository.
 
 ## Run locally
 
-Full desktop builds require an authorized [private migration bundle](docs/private-migrations.md).
-SQL is ignored by Git; existing authorized checkouts keep their local copies.
-The standalone API builds without it. See [API hosting](docs/api-hosting.md),
-[Go project structure](docs/go-project-layout.md), and [Postman JSON/setup](postman/README.md).
+Desktop source builds require authorized [SQLite migration assets](docs/private-migrations.md); PostgreSQL migrations are reserved for administration/full migration checks.
+Missing assets restore from the version-pinned [private Azure Artifacts feed](docs/artifact-feeds.md) after developer authentication. API builds need neither the feed nor private SQL.
+SQL is ignored by Git. Preserve existing authorized copies before updating an older checkout whose tracked SQL is deleted upstream, then import/check the matching private bundle.
+The standalone API builds without private SQL. Local API data can come from a [sanitized snapshot restored into Docker](docs/local-snapshots.md), without QA/production credentials. See [API hosting](docs/api-hosting.md),
+[Go project structure](docs/go-project-layout.md), and [API requests](docs/catalog-admin-api.md).
 
 On Windows x64, install PowerShell 7, the .NET 10 SDK (10.0.402 or a compatible later patch), and Go with automatic toolchain download enabled. The repository selects Go 1.26.11. The first build downloads dependencies from official registries.
 
@@ -17,18 +18,20 @@ On Windows x64, install PowerShell 7, the .NET 10 SDK (10.0.402 or a compatible 
 ./scripts/Run.ps1
 ```
 
-Complete the storage guide, install an emulator, run `emulator onboard --id <id>`, and add permitted game files using the [operator guide](docs/operator-cli.md). Use Tab/arrow keys to select a genre/game and Play; F11 toggles full screen. System shows the actual core version, database schema and data directory. The development build requires the .NET runtime; a signed installer comes in the release milestone.
+On an empty/unconfigured cabinet, the desktop opens the CLI onboarding guide. Follow the [operator guide](docs/operator-cli.md) for storage, prepared suite JSON and emulator/firmware setup. The player carousel displays the active suite; `Ctrl+Alt+Home` returns from a game and `Ctrl+Shift+F10` opens the operator terminal. To reopen an existing cabinet, use `./scripts/Run.ps1 -DataDir 'C:\.ncade'`. The development build requires the .NET runtime; a signed installer remains release work.
 
 ```powershell
-./scripts/Test.ps1             # Builds both languages; unit, IPC and rendered UI checks
-./scripts/Test.ps1 -Postgres   # Also creates/tests/stops an isolated local PostgreSQL cluster
+./scripts/Test.ps1 -Target Api       # No private migrations
+./scripts/Test.ps1 -Target Desktop   # SQLite assets only; native desktop/IPC checks
+./scripts/Test.ps1 -Target All -Postgres # Full canonical migration coverage, isolated local cluster
+./scripts/Test-SnapshotIntegration.ps1  # Opt-in Docker snapshot/API test with synthetic data
 ```
 
 PostgreSQL is optional for running the desktop. The database test requires a complete PostgreSQL 16+ installation. See [development and migration instructions](docs/development.md) and the [IPC contract](docs/ipc-v1.md).
 
 ## Implemented scope
 
-- C# Avalonia 12 / .NET 10 shell with Library, System, connection errors and keyboard navigation.
+- C# Avalonia 12 / .NET 10 active-suite carousel, game details, connection errors and cabinet/controller navigation.
 - Go process lifecycle, single core per data directory, named-pipe handshake, bounded messages, deadlines, reconnect and crash recovery.
 - Transactional, checksummed SQLite/PostgreSQL migrations; five genre records with 20 planned entries each, without invented game data.
 - Build/run/test scripts, dependency lock files and CI workflow.
@@ -38,10 +41,11 @@ PostgreSQL is optional for running the desktop. The database test requires a com
 - Verified ZIP/7z package installation for DuckStation, PCSX2, Dolphin, RPCS3 and Eden; admin-side PostgreSQL catalog publication/export using environment configuration.
 - PostgreSQL-backed CLI installation, source preflight, explicit partial-test selection, five 20-entry draft collections from 1990–2015, local source hashing, prerequisite metadata and installation reporting. See the [E2E guide](docs/postgres-e2e.md).
 
-Per-game/cabinet/peripheral validation, automatic hardware/per-game tuning, cloud hosting/dashboard, multi-user identity and installer packaging remain subsequent work. The admin HTTP API enforces a server-configured Sengoku-Admin bearer credential for artifact insertion. See [API setup and requests](docs/catalog-admin-api.md). The separate LAN multiplayer server remains the final MVP feature milestone.
+Per-game/cabinet/peripheral validation, automatic hardware/per-game tuning, cloud suite selection, central dashboard, multi-user identity and installer packaging remain subsequent work. The API is documented on the existing Azure Windows App Service; local startup changes do not alter that workflow. Admin and operator API keys have separate permissions, with catalog publication restricted to Sengoku-Admin. See [API setup and requests](docs/catalog-admin-api.md). The separate LAN multiplayer server remains the final MVP feature milestone.
 
 ## Design documents
 
+- [Alpha readiness and remaining MVP requirements](docs/alpha-readiness.md)
 - [Architecture and technology decisions](docs/architecture.md)
 - [Operator CLI: setup, imports, downloads, switching and play](docs/operator-cli.md)
 - [Emulator installation, remote catalog and configuration research](docs/emulators.md)
@@ -58,4 +62,4 @@ Confirmed direction: C# interfaces, Go application/backend logic, PostgreSQL cat
 
 A separate LAN-only venue multiplayer server is included as the final MVP feature milestone. Same-cabinet co-op works without a network; supported cross-cabinet sessions require per-game research. Only Sengoku-Admin can add games to the shared catalog; users can maintain local-only game entries independently.
 
-No database credentials belong in this repository or a distributed client. Admin tools read `NCADE_POSTGRES_DSN`; the cabinet uses local SQLite and a reviewed catalog snapshot/export. Implementation tests use disposable local databases. Five reviewed emulator packages and 100 draft games are in Azure. Migration 005 consolidates pilot metadata into the catalog and removes remote fleet/reporting and cabinet-state copies. The manually provisioned foundation uses a separate cleanup ledger without invented migration history. See the E2E guide before applying database migrations.
+No database credentials belong in this repository or a distributed client. Trusted admin tools read `NCADE_POSTGRES_DSN`; the cabinet uses local SQLite and operator API access, with prepared manifests still required for suite onboarding. Implementation tests use disposable local databases. The pilot catalog covers five emulator packages and 100 draft games; this does not establish current live availability or title compatibility. Migration 005 consolidates pilot metadata into the catalog and removes remote fleet/reporting and cabinet-state copies. The manually provisioned foundation uses a separate cleanup ledger without invented migration history. See the E2E guide before applying database migrations.

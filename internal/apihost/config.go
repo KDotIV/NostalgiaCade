@@ -30,6 +30,13 @@ func Load(args []string, getenv func(string) string, output io.Writer) (Config, 
 	c.PublicURL = getenv("NCADE_API_PUBLIC_URL")
 	c.DownloadSigningKey = getenv("NCADE_DOWNLOAD_SIGNING_KEY")
 	c.Admin.OperatorToken = getenv("NCADE_OPERATOR_TOKEN")
+	if value := getenv("NCADE_API_LOCAL_SNAPSHOT"); value != "" {
+		var err error
+		c.Admin.ReadOnlySnapshot, err = strconv.ParseBool(value)
+		if err != nil {
+			return c, fmt.Errorf("NCADE_API_LOCAL_SNAPSHOT must be true or false")
+		}
+	}
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:8090"
 	}
@@ -88,6 +95,15 @@ func (c Config) Validate() error {
 	dbConfig, err := pgx.ParseConfig(c.PostgresDSN)
 	if err != nil {
 		return fmt.Errorf("invalid PostgreSQL configuration")
+	}
+	if c.Admin.ReadOnlySnapshot {
+		dbIP := net.ParseIP(dbConfig.Host)
+		if !loopback || c.BehindTLSProxy || (dbConfig.Host != "localhost" && (dbIP == nil || !dbIP.IsLoopback())) || dbConfig.Database != "ncade_snapshot" || len(dbConfig.Fallbacks) != 0 {
+			return fmt.Errorf("local snapshot mode requires a loopback listener and a single loopback ncade_snapshot database connection without fallbacks")
+		}
+		if c.DriveCredentials != "" || c.DriveFolder != "" || c.PublicURL != "" || c.DownloadSigningKey != "" {
+			return fmt.Errorf("local snapshot mode cannot use Drive delivery credentials")
+		}
 	}
 	// A remotely hosted service must verify the database certificate and cannot
 	// fall back to an unencrypted PostgreSQL connection.

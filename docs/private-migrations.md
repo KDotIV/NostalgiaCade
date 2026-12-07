@@ -1,7 +1,7 @@
 # Private migration delivery
 
-Migration SQL is ignored and removed from the current Git index. Existing local
-SQL is preserved. Historical commits still contain the nine previously tracked
+Migration SQL is ignored and removed from the current Git index. Preserve authorized
+SQL before updating an older checkout where tracked SQL is deleted. Historical commits still contain the nine previously tracked
 files; this change does not rewrite history or revoke existing copies.
 
 The public repository contains only a placeholder and
@@ -10,6 +10,28 @@ checksums. The private bundle contains twelve current PostgreSQL/SQLite migratio
 files. It contains no database passwords. Keep bundles in access-controlled
 storage and supply them only to trusted build/deployment jobs.
 
+Normal developer delivery uses [Azure Artifacts Universal Packages](artifact-feeds.md).
+The repository pins dialect-specific package versions, and build scripts restore
+missing assets after feed authentication. The ZIP import/export commands below
+remain the validated package payload format and bootstrap/recovery tools; users
+should not need to locate a private ZIP for each checkout.
+
+Migration assets and test-data snapshots are different inputs. A sanitized
+PostgreSQL schema/data snapshot can initialize disposable Docker PostgreSQL for
+local API tests without these migration files. See [local snapshots](local-snapshots.md).
+The desktop initializes a separate SQLite database and needs its matching SQLite
+assets. Fresh-database and upgrade tests continue to require canonical migrations.
+
+| Build/test target | Migration prerequisite |
+| --- | --- |
+| `Build.ps1 -Target Api`, `Test.ps1 -Target Api` | None |
+| `Build.ps1 -Target Desktop`, `Test.ps1 -Target Desktop` | SQLite only |
+| `Build.ps1 -Target Admin` / `All`, `Test.ps1 -Target Migrations` / `All` | Complete bundle |
+
+Build/test defaults remain `All` to retain existing CI coverage. `Run.ps1` selects
+`Desktop` explicitly. Cabinet Go binaries use the `ncade_desktop` build tag and
+embed only SQLite assets, even when PostgreSQL SQL exists in the checkout.
+
 ```powershell
 # On an authorized machine with the SQL already present:
 ./scripts/Private-Migrations.ps1 -Action Check
@@ -17,8 +39,11 @@ storage and supply them only to trusted build/deployment jobs.
 
 # On another authorized checkout, after receiving the bundle privately:
 ./scripts/Private-Migrations.ps1 -Action Import -ArchivePath <private-bundle.zip>
-./scripts/Build.ps1
-./scripts/Test.ps1 -Postgres
+./scripts/Test.ps1 -Target All -Postgres
+
+# Desktop-only: accept either a complete SQLite bundle or the full bundle.
+./scripts/Private-Migrations.ps1 -Action Import -Dialect sqlite -ArchivePath <private-bundle.zip>
+./scripts/Test.ps1 -Target Desktop
 ```
 
 Export refuses to overwrite an existing archive. Import checks every path and
@@ -27,12 +52,50 @@ It verifies the complete bundle before writing. Line endings normalize to LF,
 matching the migration ledger. Build fails early with an actionable error if any
 required migration is absent or changed. It never downloads SQL from a public URL.
 
+`-Dialect all|sqlite|postgres` defaults to `all`. Scoped Check/Export ignores the
+other dialect; scoped Import validates every supplied entry but writes only the
+selected dialect. Exact scoped bundles and complete all-dialect bundles are
+accepted; partially mixed archives are rejected. Default exports are
+`artifacts/private/ncade-migrations.zip`, `ncade-migrations-sqlite.zip`, or
+`ncade-migrations-postgres.zip`. `Test-MigrationScopes.ps1` exercises these rules
+with synthetic assets and does not require any private SQL.
+
 For a new migration, retain immutable applied files, add a numbered SQL file,
 update the checksum manifest with the normalized SHA-256 of the new file, export
 a new private bundle, and run integration tests before deployment. Keep earlier
 bundles for rebuilding earlier application versions.
 
-## Private CI setup
+## Recover from an existing SQL backup
+
+A backup folder containing the canonical `sqlite/` and `postgres/` trees can be
+verified and exported without copying unrelated backed-up source files. For Check
+and Export, `-DestinationRoot` selects the source migration tree and does not
+modify it:
+
+```powershell
+$migrationBackup = 'C:\Private\database\migrations' # Use the actual backup path.
+./scripts/Private-Migrations.ps1 -Action Check -DestinationRoot $migrationBackup
+./scripts/Private-Migrations.ps1 -Action Export -DestinationRoot $migrationBackup `
+  -ArchivePath artifacts/private/ncade-migrations-recovered.zip
+./scripts/Private-Migrations.ps1 -Action Import -Dialect sqlite `
+  -ArchivePath artifacts/private/ncade-migrations-recovered.zip
+./scripts/Test.ps1 -Target Desktop
+```
+
+This verifies the backup against the current checkout's manifest and imports only
+SQLite. Omit `-Dialect sqlite` on Import when restoring the complete bundle for
+trusted administration work. Import copies migration assets; it neither connects
+to PostgreSQL nor applies migrations to an existing cabinet. Keep the resulting
+ZIP private and ignored by Git. See the [December 6 recovery handoff](handoffs/2026-12-06-migration-recovery.md)
+for this checkout's recovered bundle location.
+
+## Private CI bootstrap and feed transition
+
+The normal distribution path is the version-pinned private feed described in
+[artifact feeds](artifact-feeds.md). Enable `NCADE_MIGRATION_FEED_ENABLED` only
+after publication and a fresh-directory readback have passed. The V3 secret
+below remains the initial publisher source and compatibility fallback while
+feed access is being enabled; it is not the developer download mechanism.
 
 The workflow always builds/tests the independent API without SQL. On November 11,
 2026, `KDotIV/NostalgiaCade` was configured with the `private-build` environment,
