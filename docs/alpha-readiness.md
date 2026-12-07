@@ -12,6 +12,8 @@ An operator installs the Windows desktop application, launches it, enters the su
 
 The normal path must not require a repository checkout, Go/.NET SDK, PostgreSQL credentials, admin API key, manually edited JSON or a developer-generated pilot plan. Operator-assisted native emulator/firmware/vendor steps remain acceptable when the guide clearly identifies and verifies them. Local imports remain available for content that is not downloadable.
 
+The [QA rollout](handoffs/2026-12-06-qa-onboarding-rollout.md) deployed the API, applied the scoped publication grants and verified operator discovery of a signed two-game Platform release using local Jak II/Sly 2 imports. Hosted authorization/publication and all five CI jobs passed. Cabinet installation/gameplay, remote game downloads, signed-installer and four-cabinet acceptance remain open; the five 20-game drafts were preserved.
+
 The installation alpha is a release gate within the larger MVP. The original five 20-entry collections, four-cabinet management, guided hardware support and separate LAN multiplayer server remain requirements. An early station alpha must not be described as full MVP completion; multiplayer remains the final MVP feature milestone.
 
 ## Capabilities already available to reuse
