@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "provider": "azure-artifacts",
+  "organization": "https://dev.azure.com/BattleLedger",
+  "project": "Sengoku",
+  "feed": "sengoku-private",
+  "scope": "project",
+  "package": {
+    "name": "ncade-test-fixtures-postgres",
+    "version": "1.0.0",
+    "filename": "legacy_pilot.sql",
+    "sha256": "26f2db281b549738d19335e47b6fbde33f536c2b079fc80b60b4ddb2840b26aa",
+    "bytes": 3542
+  }
+}

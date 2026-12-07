@@ -1,5 +1,9 @@
 # Private Google Drive artifacts
 
+The administration helpers used below are distributed through the private feed.
+Run `./scripts/Private-AdminTools.ps1 -Action Restore` first; see
+[private admin tools](private-admin-tools.md). Never put credential files in Git.
+
 The API reads binary files within one configured ROMs folder, including its
 descendants. PostgreSQL retains the existing artifact fields and a canonical
 Drive file URL. No new table or migration is needed. Credentials stay on the API

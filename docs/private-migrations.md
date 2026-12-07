@@ -1,8 +1,9 @@
 # Private migration delivery
 
-Migration SQL is ignored and removed from the current Git index. Preserve authorized
-SQL before updating an older checkout where tracked SQL is deleted. Historical commits still contain the nine previously tracked
-files; this change does not rewrite history or revoke existing copies.
+Migration SQL is private and ignored. Preserve authorized SQL before updating an
+older checkout where tracked SQL is deleted. The repository-history cleanup is
+tracked in the [privacy handoff](handoffs/2026-12-06-repository-privacy.md); a rewrite
+cannot revoke copies in other clones or remove GitHub's cached/pull-request refs.
 
 The public repository contains only a placeholder and
 `build/migrations.lock.json`, which records filenames and normalized SHA-256
@@ -21,6 +22,15 @@ PostgreSQL schema/data snapshot can initialize disposable Docker PostgreSQL for
 local API tests without these migration files. See [local snapshots](local-snapshots.md).
 The desktop initializes a separate SQLite database and needs its matching SQLite
 assets. Fresh-database and upgrade tests continue to require canonical migrations.
+
+The historical PostgreSQL upgrade fixture is a separate private package:
+`ncade-test-fixtures-postgres` version `1.0.0`, pinned in
+`build/postgres-test-fixtures.lock.json`. Run
+`./scripts/Postgres-TestFixtures.ps1 -Action Restore` after feed authentication.
+`Test-Postgres.ps1` and protected PostgreSQL CI do this automatically. Existing
+verified files work offline; edited files fail verification and are never replaced.
+The package contains the unchanged `legacy_pilot.sql` and its metadata. API and
+desktop builds do not need it. Synthetic snapshot SQL remains public.
 
 | Build/test target | Migration prerequisite |
 | --- | --- |

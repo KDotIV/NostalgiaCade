@@ -28,6 +28,12 @@ jobs:
       - name: Verify artifact feed contract with synthetic packages
         shell: pwsh
         run: ./scripts/Test-MigrationFeed.ps1
+      - name: Verify PostgreSQL fixture delivery with synthetic packages
+        shell: pwsh
+        run: ./scripts/Test-PostgresTestFixtures.ps1
+      - name: Verify private administrator helper delivery with synthetic packages
+        shell: pwsh
+        run: ./scripts/Test-PrivateAdminTools.ps1
 
   api-container:
     runs-on: ubuntu-latest
@@ -131,6 +137,14 @@ jobs:
         env:
           NCADE_MIGRATIONS_ZIP_BASE64: ${{ secrets.NCADE_MIGRATIONS_ZIP_BASE64_V3 }}
         run: ./scripts/Private-Migrations.ps1 -Action Import
+      - name: Restore pinned private PostgreSQL test fixture
+        shell: pwsh
+        env:
+          AZURE_DEVOPS_EXT_PAT: ${{ secrets.NCADE_ARTIFACTS_READ_PAT }}
+        run: |
+          az extension add --name azure-devops --only-show-errors
+          if ($LASTEXITCODE) { throw 'Azure DevOps extension installation failed.' }
+          ./scripts/Postgres-TestFixtures.ps1 -Action Restore
       - name: Database migrations and Go race checks
         env:
           NCADE_TEST_POSTGRES_DSN: 'postgres://ncade_test:ncade_ci_only@127.0.0.1:5432/ncade_test_ci?sslmode=disable'

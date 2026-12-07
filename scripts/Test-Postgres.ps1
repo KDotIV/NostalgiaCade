@@ -1,6 +1,7 @@
 param([string]$PostgresBin = '')
 . "$PSScriptRoot/Environment.ps1"
 & "$PSScriptRoot/Private-Migrations.ps1" -Action Check -Dialect postgres
+& "$PSScriptRoot/Postgres-TestFixtures.ps1" -Action Restore
 if (-not $PostgresBin) {
     foreach ($pgVersion in @('18','17','16')) {
         $candidateRoot = Join-Path $env:ProgramFiles "PostgreSQL/$pgVersion"

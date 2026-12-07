@@ -21,6 +21,8 @@ try {
     & "$PSScriptRoot/Test-BuildTargets.ps1"
     & "$PSScriptRoot/Test-MigrationScopes.ps1"
     & "$PSScriptRoot/Test-MigrationFeed.ps1"
+    & "$PSScriptRoot/Test-PostgresTestFixtures.ps1"
+    & "$PSScriptRoot/Test-PrivateAdminTools.ps1"
     & "$PSScriptRoot/Test-LocalSnapshot.ps1"
 
     $goPackages = @(switch ($Target) {

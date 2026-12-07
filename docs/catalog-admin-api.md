@@ -2,7 +2,7 @@
 
 `ncade-api.exe` is a trusted admin service, built by `scripts/Build.ps1` or independently with `go build ./cmd/ncade-api`. It is not bundled with the desktop. All catalog/admin routes require `Authorization: Bearer <token>`; health probes are anonymous. Configure `NCADE_ADMIN_TOKEN` with a random secret of at least 32 characters and `NCADE_ADMIN_SUBJECT` with your administrator identity. The service maps that credential to **Sengoku-Admin**; request bodies and role headers cannot assign roles. This is a single-administrator credential, not an OIDC login or a multi-user identity service.
 
-For the configured Windows workflow, use `scripts/Manage-CatalogApi.ps1 -Action Start`. See [local/Azure hosting](api-hosting.md) for encrypted token storage, manual process management, container configuration and deployment. Import the [Postman collection and environments](../postman/README.md) to exercise all completed endpoints.
+For the configured Windows workflow, restore the [private admin tools](private-admin-tools.md), then use `scripts/Manage-CatalogApi.ps1 -Action Start`. See [local/Azure hosting](api-hosting.md) for encrypted token storage, manual process management, container configuration and deployment. Import the [Postman collection and environments](../postman/README.md) to exercise all completed endpoints.
 
 Cabinets may instead authenticate with a separate `NCADE_OPERATOR_TOKEN`. This
 grants only `GET /v1/catalog/*` on registered catalog routes and

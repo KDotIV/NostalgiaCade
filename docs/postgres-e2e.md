@@ -1,5 +1,9 @@
 # PostgreSQL-backed pilot installation
 
+This trusted administration workflow requires the [private admin tools](private-admin-tools.md).
+Restore them with `./scripts/Private-AdminTools.ps1 -Action Restore` before using
+the helper commands. Normal cabinet onboarding uses the operator API instead.
+
 The trusted operator tool `ncade-pilot.exe` reads the Azure catalog, installs all five reviewed emulator packages through the local Go core, imports supplied BIOS/firmware, and installs the selected genre. It records installation runs and observed steps in local journals; PostgreSQL contains only catalog metadata. The Avalonia desktop continues to use local IPC and SQLite. This is the CLI E2E bridge; the [admin artifact API](catalog-admin-api.md) is available; cloud hosting, dashboard and signed installer are later work.
 
 ## Catalog and source availability

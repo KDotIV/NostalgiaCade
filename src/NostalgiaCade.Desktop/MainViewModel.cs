@@ -26,7 +26,6 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     public event EventHandler? GameEnded;
     public event EventHandler? ResumeRequested;
 
-    [ObservableProperty] private string _connectionStatus = "Connecting to your cabinet…";
     [ObservableProperty] private string _error = "";
     [ObservableProperty] private bool _hasError;
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(PlayCommand))] private bool _isConnected;
@@ -35,10 +34,6 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(PlayCommand))] private LocalGame? _selectedGame;
     [ObservableProperty] private string _sessionDescription = "No game running";
     [ObservableProperty] private Genre? _selectedGenre;
-    [ObservableProperty] private string _coreVersion = "—";
-    [ObservableProperty] private string _databaseVersion = "—";
-    [ObservableProperty] private string _platform = "—";
-    [ObservableProperty] private int _localGameCount;
     [ObservableProperty] private string _returnControlHint = "Ctrl+Alt+Home · Return to NCade";
     [ObservableProperty] private string? _runningGenreId;
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(PlayCommand)), NotifyCanExecuteChangedFor(nameof(ChangeGameCommand)), NotifyCanExecuteChangedFor(nameof(StopGameCommand))] private bool _isStopping;
@@ -116,7 +111,6 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     private async Task RefreshAsync()
     {
         HasError = false;
-        ConnectionStatus = "Checking your cabinet…";
         try
         {
             var connection = await _session.ConnectAsync(_lifetime.Token);
@@ -135,16 +129,11 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
             Genres.Clear();
             foreach (var genre in genres) Genres.Add(genre);
             SelectedGenre = Genres.FirstOrDefault(g => g.Id == selectedId);
-            CoreVersion = status.Version;
-            DatabaseVersion = status.DatabaseVersion;
-            Platform = status.Platform;
-            LocalGameCount = status.LocalGameCount;
             _libraryRevision = status.LibraryRevision;
             _lastLibraryRefresh = DateTimeOffset.UtcNow;
             SetupRequired = status.SetupRequired;
             FilterGames();
             IsConnected = true;
-            ConnectionStatus = "Cabinet connected";
             var state = await connection.CallAsync<PlaySession>("session.status", cancellationToken: _lifetime.Token);
             SetSession(state);
             if ((SetupRequired || !HasGames) && _allowAutomaticSetup && !_setupAttempted)
@@ -158,7 +147,6 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
             IsConnected = false;
             HasError = true;
             Error = e is OperationCanceledException ? "The connection timed out. Try reconnecting." : e.Message;
-            ConnectionStatus = "Core unavailable";
         }
     }
 

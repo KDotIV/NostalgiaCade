@@ -1,5 +1,10 @@
 # Private migration artifact feed
 
+Private administration helpers and the historical PostgreSQL upgrade fixture use
+separate packages in this same feed. See [private admin tools](private-admin-tools.md)
+and [private test fixtures](private-migrations.md). Their restoration does not add
+private inputs to API-only builds or alter Azure application packaging.
+
 The intended source for fresh developer/CI checkouts is the private
 [sengoku-private feed](https://dev.azure.com/BattleLedger/Sengoku/_artifacts/feed/sengoku-private)
 in the `BattleLedger` organization and `Sengoku` project. A recovered ZIP supplies

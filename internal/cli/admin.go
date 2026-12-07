@@ -95,18 +95,6 @@ func addAdminCommands(root *cobra.Command, ctx context.Context, runtime *runtime
 	}
 	fileWizard := func(path string) error {
 		fmt.Fprintln(out, "NCADE / ONBOARDING")
-		if path == "" {
-			fmt.Fprintln(out, "1 / Storage")
-			if err := run("setup", "--if-needed"); err != nil {
-				return err
-			}
-			fmt.Fprintln(out, "\n2 / Choose a setup\nSupply an emulator-only setup JSON, suite manifest, or JSON exported by ncade-pilot --action plan.")
-			var err error
-			path, err = prompt("Setup/suite JSON path (q to cancel)")
-			if err != nil {
-				return err
-			}
-		}
 		if path == "" || strings.EqualFold(path, "q") {
 			return fmt.Errorf("onboarding canceled; existing collection is unchanged")
 		}

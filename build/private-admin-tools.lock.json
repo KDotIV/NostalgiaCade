@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "provider": "azure-artifacts",
+  "organization": "https://dev.azure.com/BattleLedger",
+  "project": "Sengoku",
+  "feed": "sengoku-private",
+  "scope": "project",
+  "package": {
+    "name": "ncade-admin-tools",
+    "version": "1.0.0"
+  },
+  "files": [
+    {
+      "path": "scripts/Install-CatalogSuite.ps1",
+      "sha256": "7b0febc9a99ad87f99c991da486f58030de8648b8a16b1f444a01814790e1468",
+      "bytes": 4212
+    },
+    {
+      "path": "scripts/Manage-CatalogApi.ps1",
+      "sha256": "dc3b222168627598a8039f6b76d8a25a002b5caee240259a1ca2c7e1e51afc0d",
+      "bytes": 10128
+    },
+    {
+      "path": "scripts/Refresh-EmulatorCatalog.ps1",
+      "sha256": "0bc1d2b01ba3d3cf509737c73c793416358984df276353ed85a17fab138a1657",
+      "bytes": 5737
+    },
+    {
+      "path": "scripts/Set-CatalogConnection.ps1",
+      "sha256": "f5affbb2587a095730123271d79935e9a89d2c9a96ed6f7c11571ca6781c4514",
+      "bytes": 1150
+    },
+    {
+      "path": "scripts/Set-DriveAuthentication.ps1",
+      "sha256": "8871b04c4ee3260874f27f2b46c252083d8d2d74a1cc39681b70e359749b3c3f",
+      "bytes": 5246
+    }
+  ]
+}

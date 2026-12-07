@@ -1,5 +1,9 @@
 # Development guide
 
+Shared build/test tooling stays in Git. Optional administration helpers are
+[private package assets](private-admin-tools.md); restore them before using
+`Set-CatalogConnection.ps1` or other admin helpers mentioned below.
+
 Updated December 6, 2026 for the player view, suite onboarding, catalog metadata delivery and local launcher reconciliation. This document describes executable behavior; the other architecture documents also include future milestones. See the [operator workflow and examples](operator-cli.md) and [alpha readiness requirements](alpha-readiness.md).
 
 ## Project map

@@ -1,7 +1,9 @@
 package database
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"strings"
@@ -19,6 +21,16 @@ func TestPostgresCleanupMigration(t *testing.T) {
 	config, err := pgx.ParseConfig(dsn)
 	if err != nil || !strings.HasPrefix(config.Database, "ncade_test_") || (config.Host != "127.0.0.1" && config.Host != "localhost") {
 		t.Fatal("disposable loopback PostgreSQL required")
+	}
+	// Fail before creating a database if the separate private fixture package
+	// was not restored. Its historical schema is not a canonical migration.
+	legacy, err := os.ReadFile("testdata/legacy_pilot.sql")
+	if err != nil {
+		t.Fatal("private PostgreSQL test fixture missing/unreadable; run ./scripts/Postgres-TestFixtures.ps1 -Action Restore from the repository root")
+	}
+	legacy = bytes.ReplaceAll(legacy, []byte("\r\n"), []byte("\n"))
+	if len(legacy) != 3542 || fmt.Sprintf("%x", sha256.Sum256(legacy)) != "26f2db281b549738d19335e47b6fbde33f536c2b079fc80b60b4ddb2840b26aa" {
+		t.Fatal("private PostgreSQL test fixture checksum mismatch; preserve local edits separately, then restore the package pinned by build/postgres-test-fixtures.lock.json")
 	}
 	ctx := context.Background()
 	admin, err := pgx.Connect(ctx, dsn)
@@ -49,10 +61,6 @@ func TestPostgresCleanupMigration(t *testing.T) {
 		if _, err = db.ExecContext(ctx, string(body)); err != nil {
 			t.Fatal(err)
 		}
-	}
-	legacy, err := os.ReadFile("testdata/legacy_pilot.sql")
-	if err != nil {
-		t.Fatal(err)
 	}
 	if _, err = db.ExecContext(ctx, string(legacy)); err != nil {
 		t.Fatal(err)

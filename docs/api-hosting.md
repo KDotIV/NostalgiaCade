@@ -8,6 +8,10 @@ For private ROMs, see [Drive authentication and artifact downloads](drive-artifa
 
 ## Local Windows workflow
 
+Restore the optional private administration helpers first with
+`./scripts/Private-AdminTools.ps1 -Action Restore`; see [private admin tools](private-admin-tools.md).
+Shared build/deployment packaging scripts remain in the repository.
+
 ```powershell
 ./scripts/Build.ps1 # Requires the private migration bundle for the full desktop build
 ./scripts/Manage-CatalogApi.ps1 -Action Configure

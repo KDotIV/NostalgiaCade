@@ -19,6 +19,27 @@
 !internal/database/migrations/sqlite/README.md
 postman/*
 scripts/Copy-AzureAdminToken.ps1
+# Private administration helpers are restored explicitly from Azure Artifacts.
+# Retain shared build/test/restore tooling in source control.
+/scripts/Install-CatalogSuite.ps1
+/scripts/Manage-CatalogApi.ps1
+/scripts/Refresh-EmulatorCatalog.ps1
+/scripts/Set-CatalogConnection.ps1
+/scripts/Set-DriveAuthentication.ps1
+# Historical production schema belongs in the private test-fixture package.
+/internal/database/testdata/legacy_pilot.sql
+/internal/pilot/schema.sql
+# Local credentials and private key material must never enter Git.
+/secrets/
+/credentials/
+/private/
+*.credential
+*.clixml
+*.pfx
+*.p12
+*.key
+*service-account*.json
+*service_account*.json
 NostalgiaCade.code-workspace
 internal/library/testdata/archives/*
 !internal/library/testdata/archives/README.md

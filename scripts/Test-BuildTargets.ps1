@@ -56,7 +56,7 @@ param([string]$Target)
 Record-Call 'build-target' @($Target)
 if ($env:NCADE_BUILD_TEST_FAIL_BUILD -eq '1') { throw 'Synthetic build failure.' }
 '@
-        foreach ($helper in @('Test-BuildTargets', 'Test-MigrationScopes', 'Test-MigrationFeed', 'Test-LocalSnapshot', 'Test-Run', 'Test-Postgres')) {
+        foreach ($helper in @('Test-BuildTargets', 'Test-MigrationScopes', 'Test-MigrationFeed', 'Test-PostgresTestFixtures', 'Test-PrivateAdminTools', 'Test-LocalSnapshot', 'Test-Run', 'Test-Postgres')) {
             Set-Content -LiteralPath (Join-Path $scripts ($helper + '.ps1')) -Value ("Record-Call '$helper' @()")
         }
         Set-Content -LiteralPath (Join-Path $scripts 'Test-PrivateMigrations.ps1') -Value @'
@@ -159,6 +159,8 @@ function Invoke-TestCase {
         }
         Assert-Equal @($calls | Where-Object name -EQ 'Test-MigrationScopes').Count 1 'Synthetic scope checks included'
         Assert-Equal @($calls | Where-Object name -EQ 'Test-MigrationFeed').Count 1 'Synthetic artifact feed checks included'
+        Assert-Equal @($calls | Where-Object name -EQ 'Test-PostgresTestFixtures').Count 1 'Synthetic PostgreSQL fixture delivery checks included'
+        Assert-Equal @($calls | Where-Object name -EQ 'Test-PrivateAdminTools').Count 1 'Synthetic private administrator helper checks included'
         Assert-Equal @($calls | Where-Object name -EQ 'Test-LocalSnapshot').Count 1 'Snapshot contract checks included without Docker integration'
         Assert-Equal @($calls | Where-Object name -EQ 'Test-Run').Count ([int][bool]$Desktop) 'Launcher test selection'
         Assert-Equal @($calls | Where-Object name -EQ 'Test-Postgres').Count ([int][bool]$Postgres) 'Explicit PostgreSQL selection'

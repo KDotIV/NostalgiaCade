@@ -1,5 +1,9 @@
 # Emulator installation and configuration
 
+Restore [private admin tools](private-admin-tools.md) before using the catalog
+connection or refresh helpers below. Normal cabinet onboarding and shared build
+scripts do not require that administration package.
+
 Verified November 10, 2026. The diagnostic cabinet is `C:\.ncade`. Five official Windows x64 packages were downloaded, hashed, extracted there and recorded in its SQLite inventory. The same five releases and their source URLs were published to the Azure `cade-archives` catalog and read back successfully. Original emulator folders in Documents were inspected without modification.
 
 ## Reviewed releases

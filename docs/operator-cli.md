@@ -1,5 +1,9 @@
 # Local installation and play
 
+The older `Install-CatalogSuite.ps1` administration bridge mentioned below is an
+optional [private admin tool](private-admin-tools.md). Normal operator onboarding
+uses the bundled CLI and does not require that package or feed credentials.
+
 The Go core owns imports, downloads, managed suite switching and emulator sessions. The desktop presents the active suite in a controller-first carousel. Storage, suite selection and emulator administration use the keyboard-only operator terminal.
 
 ## First launch

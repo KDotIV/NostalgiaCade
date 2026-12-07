@@ -1,0 +1,23 @@
+title = "NCade repository secret checks"
+
+[extend]
+useDefault = true
+
+# Keep every default rule. These exceptions are exact inert values on reviewed
+# lines, not whole test files, credential fields, commits, or catalog documents.
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Public game identifiers are not authentication keys"
+condition = "AND"
+paths = ['''^catalog/pilot-public-file-metadata\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"gameKey": "(gran-turismo-[34]|virtua-fighter-4-evolution)",\s*$''']
+
+[[rules.allowlists]]
+description = "Negative OAuth fixture passes an inert Drive folder ID"
+condition = "AND"
+paths = ['''^internal/drive/client_test\.go$''']
+regexTarget = "line"
+regexes = ['''^\s*if _, err := New\(context\.Background\(\), key, "root_123456789"\); err == nil \|\| strings\.Contains\(fmt\.Sprint\(err\), "secret"\) \{\s*$''']
