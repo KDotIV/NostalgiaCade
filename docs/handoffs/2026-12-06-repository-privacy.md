@@ -44,6 +44,14 @@ migrations, emulator catalog, pilot and API publication tests and was stopped.
 The Windows restricted-token limitation required an approved unsandboxed test
 run; no remote database was used.
 
+A clean export of the rewritten tree contained no private assets. Its API build
+passed with deliberately invalid feed configuration and no SQL restoration. Its
+desktop build automatically restored SQLite from the feed and compiled with zero
+warnings/errors; PostgreSQL SQL and admin helpers were not required. The separate
+fixture restored with its exact hash into the export. Extended desktop test
+results are recorded in ignored `.cache/history-audit/clean-validation.json` when
+the run finishes; do not infer a complete test pass merely from the build result.
+
 ## History rewrite and other checkouts
 
 The removal set is sixteen historical paths: nine canonical migration files,
@@ -69,5 +77,32 @@ work/private assets in the other checkout at
 rebase that checkout onto cleaned `main`. Never merge the old history back or
 force-push it. This task does not erase someone else's clone or private backups.
 
-The final rewrite identifiers, clean-checkout results and hosted-CI status are
-recorded below after those checks complete.
+## Published rewrite and recovery boundaries
+
+The reviewed cleanup commit was `fb3dbab` before filtering and `5a027a4` afterward;
+their final trees are identical. The first changed original commit is
+`048f0668dbd3b5ec2921f75c8e5d3ab9c5509f95`. The cleaned `main` was pushed with an
+exact lease against `b0aca334535e8ab5d8ff55c04cb9f1548468e23e`. GitHub accepted the
+existing administrator bypass; repository/environment protections were not
+changed. This checkout's branch ref was then aligned without a checkout/reset or
+any private-file deletion. All eighteen preserved private files remained identical.
+
+The isolated mirror's complete ref set passed private-path and redacted secret
+checks. GitHub's [Repository privacy run 47745575175](https://github.com/KDotIV/NostalgiaCade/actions/runs/47745575175)
+also passed on the rewritten main. Foundation checks for that commit are in
+[run 47745575184](https://github.com/KDotIV/NostalgiaCade/actions/runs/47745575184);
+the existing protected environment was approved for that exact commit. Its
+final status must be checked separately from the local evidence above.
+
+Local `refs/stash` preserves the earlier launcher/context update, and the editor
+has private recovery refs under `refs/codex/turn-diffs/`. They were intentionally
+not erased or published. The local path guard defaults to the index, HEAD and
+all branches/tags/remotes; `--include-local-recovery-refs` expands it to every ref
+and is always used by CI. A strict local audit therefore still reports private
+recovery material until its owner deliberately retires those backups. Recovery
+bundles and commit maps also remain in ignored `.cache/history-audit/`.
+
+A draft host-cleanup request is saved privately at
+`.cache/history-audit/github-cleanup-request.md`. It has not been sent. The three
+GitHub pull-request refs still need host-side cleanup; independent copies and
+the second checkout remain outside this published-main rewrite.

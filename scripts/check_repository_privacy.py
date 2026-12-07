@@ -1,9 +1,12 @@
 """Reject private assets in Git, including files deleted in later commits.
 
-Shared build/CI tooling and synthetic snapshot SQL are intentionally public.
-This checks paths; Gitleaks separately checks content for exposed credentials.
+By default inspect the index, HEAD, branches, tags and remote-tracking refs.
+Local stashes and app recovery refs are retained but are not published history.
+CI and mirror audits opt into every ref with --include-local-recovery-refs.
+This never changes refs. Gitleaks separately checks credential contents.
 """
 
+import argparse
 import json
 import re
 import subprocess
@@ -43,16 +46,25 @@ def git_paths(*args):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--include-local-recovery-refs",
+        action="store_true",
+        help="Scan all refs, including local stashes and app recovery checkpoints (used by CI and mirror audits).",
+    )
+    args = parser.parse_args()
+    revisions = ["--all"] if args.include_local_recovery_refs else ["HEAD", "--branches", "--tags", "--remotes"]
     paths = git_paths("ls-files", "-z")
-    paths.update(git_paths("log", "--all", "--format=", "--name-only", "--diff-filter=ACMR", "-z"))
+    paths.update(git_paths("log", *revisions, "--format=", "--name-only", "--diff-filter=ACMR", "-z"))
+    scope = "all-ref history" if args.include_local_recovery_refs else "publishable history (HEAD, branches, tags and remotes)"
     blocked = sorted(path for path in paths if is_private(path))
     if blocked:
-        print("Private assets found in the index or reachable history:")
+        print(f"Private assets found in the index or {scope}:")
         for path in blocked:
             print("  " + json.dumps(path))
         print("Restore private dependencies from the artifact feed; remove tracked copies and review history cleanup.")
         return 1
-    print("No private asset paths found in the index or reachable history.")
+    print(f"No private asset paths found in the index or {scope}.")
     return 0
 
 

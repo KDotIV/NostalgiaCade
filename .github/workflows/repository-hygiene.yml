@@ -18,7 +18,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Check private paths in current files and history
-        run: python3 scripts/check_repository_privacy.py
+        run: python3 scripts/check_repository_privacy.py --include-local-recovery-refs
+      - name: Verify published and local recovery ref boundaries
+        run: python3 scripts/test_repository_privacy.py
       - name: Install checksum-pinned secret scanner
         shell: bash
         run: |

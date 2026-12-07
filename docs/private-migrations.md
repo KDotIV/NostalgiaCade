@@ -31,6 +31,8 @@ The historical PostgreSQL upgrade fixture is a separate private package:
 verified files work offline; edited files fail verification and are never replaced.
 The package contains the unchanged `legacy_pilot.sql` and its metadata. API and
 desktop builds do not need it. Synthetic snapshot SQL remains public.
+The V3 ZIP fallback does not contain this fixture; PostgreSQL CI still needs the
+feed-read credential for its separate fixture-restore step when using that fallback.
 
 | Build/test target | Migration prerequisite |
 | --- | --- |
