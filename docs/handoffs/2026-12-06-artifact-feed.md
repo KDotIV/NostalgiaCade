@@ -9,6 +9,11 @@ This note records implementation and initial feed validation against `0f7b3ca`
 plus the pending integration changes. Its CI-pending and uncommitted statements
 describe that stage. The [CI feed rollout handoff](2026-12-06-ci-feed-rollout.md)
 tracks subsequent authorization, GitHub configuration and clean-checkout evidence.
+Those changes are now pushed to `main` as `3366a9a`; the protected feed path is
+enabled. The fresh-checkout automatic restore, build and desktop tests have
+passed. Hosted feed validation also passed in run `47733998350`: all five jobs
+succeeded, with actual Azure Artifacts restore and skipped V3 fallback on both
+Windows and Linux. Consult the newer handoff for the exact evidence.
 
 ## Implementation
 
