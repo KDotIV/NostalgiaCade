@@ -57,7 +57,7 @@ public class DesktopTests
             await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(new {emulators=offlineCatalog,manifest=new {version=1,id="ui-suite",genreId="fighting",games=new [] {new {id="sample",title="Local homebrew sample",emulatorId="dolphin",filename="homebrew.dol",sha256=Convert.ToHexStringLower(SHA256.HashData(bytes)),bytes=bytes.Length,metadata=new {platform="gamecube",releaseYear=2004,playersMin=1,playersMax=2,onlineSupported=false},source=new {kind="local",path=source}}}}}));
             // Exercise the actual operator terminal and wizard against this
             // isolated core, including a non-default --data-dir and quoted path.
-            var transcript = await RunAdminAsync(executable!, directory, $"emulator onboard --id dolphin\nno\nonboard\n\"{manifestPath}\"\nyes\nyes\nexit\n");
+            var transcript = await RunAdminAsync(executable!, directory, $"emulator onboard --id dolphin\nno\nonboard --config \"{manifestPath}\"\nyes\nyes\nexit\n");
             Assert.Contains("These locations use your selected storage roots", transcript);
             Assert.Contains("Suite onboarding complete", transcript);
             Assert.Equal("fighting", (await connection.CallAsync<CoreStatus>("system.status")).ActiveGenreId);

@@ -58,6 +58,11 @@ func newHandler(db *sql.DB, store artifactStore, config Config, options ...Downl
 	}
 	mux := http.NewServeMux()
 	content := mountDownloads(mux, store, downloads)
+	plans := suiteStore(Store{DB: db})
+	if custom, ok := store.(suiteStore); ok {
+		plans = custom
+	}
+	mountSuites(mux, plans, config, downloads)
 	mux.HandleFunc("POST /v1/admin/artifacts", func(w http.ResponseWriter, r *http.Request) {
 		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || media != "application/json" {
@@ -216,7 +221,7 @@ func newHandler(db *sql.DB, store artifactStore, config Config, options ...Downl
 		// Authorize registered routes, not arbitrary URL prefixes or role headers.
 		_, pattern := mux.Handler(r)
 		operatorRead := r.Method == http.MethodGet && strings.HasPrefix(pattern, "GET /v1/catalog/")
-		if config.ReadOnlySnapshot && (!operatorRead || pattern == "GET /v1/catalog/emulators") {
+		if config.ReadOnlySnapshot && (!operatorRead || pattern == "GET /v1/catalog/emulators" || pattern == "GET /v1/catalog/installable-suites" || pattern == "GET /v1/catalog/suite-releases/{id}/plan") {
 			problem(w, 403, "local snapshot mode permits catalog metadata reads only; installation and remote release refresh are disabled")
 			return
 		}

@@ -290,6 +290,29 @@ func (m *Manager) Operation(ctx context.Context, id string) (Operation, error) {
 	}
 	return op, err
 }
+
+// OperationByKey reconciles a lost submit response without requiring the caller
+// to resubmit a persisted request that may contain an expired download ticket.
+// Return status only: request_json and its capabilities stay inside the core.
+func (m *Manager) OperationByKey(ctx context.Context, key string) (OperationLookup, error) {
+	if key == "" || len(key) > 128 {
+		return OperationLookup{}, fail("invalid_request", "a nonempty idempotency key of at most 128 characters is required")
+	}
+	var id string
+	err := m.db.QueryRowContext(ctx, "SELECT id FROM operations WHERE idempotency_key=?", key).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return OperationLookup{}, nil
+	}
+	if err != nil {
+		return OperationLookup{}, err
+	}
+	op, err := m.Operation(ctx, id)
+	if err != nil {
+		return OperationLookup{}, err
+	}
+	return OperationLookup{Found: true, Operation: op}, nil
+}
+
 func (m *Manager) Submit(ctx context.Context, r Request) (Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

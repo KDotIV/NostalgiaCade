@@ -44,6 +44,8 @@ try {
     if ($LASTEXITCODE) { throw 'PostgreSQL pilot catalog tests failed.' }
     go test ./internal/catalogapi -run '^TestPostgresArtifacts$' -count=1 -v
     if ($LASTEXITCODE) { throw 'PostgreSQL artifact API tests failed.' }
+    go test ./internal/catalogapi -run '^TestPostgresSuitePublication$' -count=1 -v
+    if ($LASTEXITCODE) { throw 'PostgreSQL suite publication tests failed.' }
 } finally {
     if ($started) {
         & "$PostgresBin/pg_ctl.exe" -D $dataPath -m fast -w stop

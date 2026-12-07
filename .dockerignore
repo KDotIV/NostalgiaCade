@@ -15,6 +15,8 @@
 !internal/emucatalog/**
 !internal/gamemetadata/
 !internal/gamemetadata/**
+!internal/suiteplan/
+!internal/suiteplan/**
 !internal/postgres/
 !internal/postgres/**
 !Dockerfile

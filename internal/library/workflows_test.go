@@ -198,7 +198,7 @@ func TestCancellationSerializesWorkAndCleansPartial(t *testing.T) {
 	f.m.httpClient = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, ContentLength: next.Bytes, Body: &canceledBody{ctx: r.Context(), started: started}, Header: make(http.Header)}, nil
 	})}
-	manifest := Manifest{1, "cancel-test", "fighting", []Entry{next}}
+	manifest := Manifest{Version: 1, ID: "cancel-test", GenreID: "fighting", Games: []Entry{next}}
 	plan, err := f.m.Plan(context.Background(), manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -294,7 +294,7 @@ func TestFailedDownloadLeavesMaintenanceAndCanRetry(t *testing.T) {
 	f.m.httpClient = &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, ContentLength: 3, Body: io.NopCloser(strings.NewReader(payload)), Header: make(http.Header)}, nil
 	})}
-	manifest := Manifest{1, "second", "fighting", []Entry{next}}
+	manifest := Manifest{Version: 1, ID: "second", GenreID: "fighting", Games: []Entry{next}}
 	p, err := f.m.Plan(context.Background(), manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -334,7 +334,7 @@ func TestBadPlanAndModifiedInventoryCannotDeleteFiles(t *testing.T) {
 	old := entry(t, f, "old", "old")
 	next := entry(t, f, "next", "new")
 	switchTo(t, f, "racing", old)
-	manifest := Manifest{1, "second", "fighting", []Entry{next}}
+	manifest := Manifest{Version: 1, ID: "second", GenreID: "fighting", Games: []Entry{next}}
 	p, err := f.m.Plan(context.Background(), manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -364,7 +364,7 @@ func TestRestartReconcilesInterruptedRemoval(t *testing.T) {
 	old := entry(t, f, "old", "old")
 	next := entry(t, f, "next", "new")
 	switchTo(t, f, "racing", old)
-	manifest := Manifest{1, "second", "fighting", []Entry{next}}
+	manifest := Manifest{Version: 1, ID: "second", GenreID: "fighting", Games: []Entry{next}}
 	p, err := f.m.Plan(context.Background(), manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -435,7 +435,7 @@ func TestSetupAndSourcePolicy(t *testing.T) {
 		t.Fatal("path traversal accepted")
 	}
 	f.m.freeBytes = func(string) (int64, error) { return 0, nil }
-	if _, err := f.m.Plan(context.Background(), Manifest{1, "full", "racing", []Entry{entry(t, f, "large", "123")}}); err == nil {
+	if _, err := f.m.Plan(context.Background(), Manifest{Version: 1, ID: "full", GenreID: "racing", Games: []Entry{entry(t, f, "large", "123")}}); err == nil {
 		t.Fatal("disk budget not enforced")
 	}
 }
@@ -445,7 +445,7 @@ func TestSymlinkRootAndChangedOwnedFileAreRejected(t *testing.T) {
 	switchTo(t, f, "racing", old)
 	write(t, filepath.Join(f.setup.Paths.ROMs, contentName(old)), "new")
 	next := entry(t, f, "next", "next")
-	manifest := Manifest{1, "second", "fighting", []Entry{next}}
+	manifest := Manifest{Version: 1, ID: "second", GenreID: "fighting", Games: []Entry{next}}
 	p, err := f.m.Plan(context.Background(), manifest)
 	if err != nil {
 		t.Fatal(err)

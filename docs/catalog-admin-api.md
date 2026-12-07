@@ -22,7 +22,7 @@ $env:NCADE_ADMIN_SUBJECT = 'Sengoku-Admin'
 ./artifacts/bin/ncade-api.exe
 ```
 
-The default listener is `127.0.0.1:8090`. A listener outside loopback requires `--tls-cert` and `--tls-key`, or explicit `--behind-tls-proxy` with a controlled HTTPS ingress. Use a dedicated runtime database login with catalog schema usage; SELECT on the catalog; INSERT on artifacts, artifact_sources, game_edition_artifacts, games, game_editions, game_genres and suite_games; UPDATE(id) on game_editions and suite_releases for row locks; INSERT on emulators and emulator_releases; UPDATE(name, official_url) on emulators; and UPDATE(manifest, verified_at, published_by_subject) on emulator_releases for API-owned release refresh. These grants do not include DELETE, DDL or unrestricted table updates. Do not distribute database or admin API credentials to cabinets. Both Go and C# child-process launchers strip the administrative environment variables.
+The default listener is `127.0.0.1:8090`. A listener outside loopback requires `--tls-cert` and `--tls-key`, or explicit `--behind-tls-proxy` with a controlled HTTPS ingress. Use a dedicated runtime database login with catalog schema usage; SELECT on the catalog; INSERT on artifacts, artifact_sources, game_edition_artifacts, games, game_editions, game_genres and suite_games; UPDATE(id) on game_editions and suite_releases for row locks; INSERT on emulators and emulator_releases; UPDATE(name, official_url) on emulators; and UPDATE(manifest, verified_at, published_by_subject) on emulator_releases for API-owned release refresh. Suite publication additionally needs **UPDATE(manifest, manifest_sha256, signature, status, published_at) on catalog.suite_releases**. These grants do not include DELETE, DDL, updates to `suites.selected_release_id`, or unrestricted table updates. Apply the additional grant through the existing trusted database administration workflow when deploying this API; startup does not change permissions or schema. Do not distribute database or admin API credentials to cabinets. Both Go and C# child-process launchers strip the administrative environment variables.
 
 ## Routes
 
@@ -34,6 +34,9 @@ The default listener is `127.0.0.1:8090`. A listener outside loopback requires `
 | `GET /v1/catalog/artifacts/{id}` | Returns type, byte counts, checksum, format, linked game metadata and a download URL |
 | `GET /v1/catalog/emulators` | Latest reviewed Windows/x64 emulator package manifests, including download URLs |
 | `GET /v1/catalog/suites` | Suite release IDs, genres, status and current selection |
+| `GET /v1/catalog/installable-suites` | Selected, published releases with valid frozen plans; includes game and local-import counts |
+| `GET /v1/catalog/suite-releases/{id}/plan` | Signed, versioned plan for one exact published release; no download tickets or cabinet paths |
+| `POST /v1/admin/suite-releases/{id}/publish` | Sengoku-Admin freezes and signs a reviewed draft; empty body or `{}`; idempotent for the same valid published release |
 | `GET /v1/catalog/genres` | Arcade Suite genre identifiers and display order |
 | `GET /v1/catalog/games?genre=racing` | Game/edition IDs, genre, region, platform title ID, release year, player limits, edition metadata and linked artifact IDs; bounded to 1,000 editions |
 | `GET /v1/catalog/emulators/{slug}/onboarding` | Emulator onboarding instructions |
@@ -42,11 +45,88 @@ The default listener is `127.0.0.1:8090`. A listener outside loopback requires `
 | `POST /v1/operator/artifacts/{id}/download-ticket` | Same scoped ticket, accessible to operator and admin keys |
 | `GET /v1/downloads/artifacts/{id}?ticket=...` | Download one artifact using its scoped ticket; HEAD and one byte range are also supported |
 
-Catalog/admin routes currently serve the administrator. The desktop still talks to the local Go core over IPC; trusted catalog tooling builds its installation manifests. These endpoints do not introduce a cabinet authentication protocol.
+The operator CLI uses the eligible-suite list and exact-release plan for normal
+onboarding. The desktop still talks to its local Go core over IPC; the operator
+process holds API credentials and supplies only verified installation inputs and
+temporary artifact capabilities to the core. The shared operator key does not
+provide individually revocable cabinet identities.
 
 See [private Drive artifacts](drive-artifacts.md) for folder-only authentication,
 local/Azure configuration, expiring links and suite planning. The download route
 uses its scoped ticket instead of the admin bearer token.
+
+## Publish and install a suite release
+
+Review a draft from `GET /v1/catalog/suites`, its complete membership, required
+emulator pins and import requirements before calling
+`POST /v1/admin/suite-releases/{id}/publish`. Publication returns **200** with a
+signed envelope and a Location pointing to the exact-release plan. It changes
+only that release's frozen manifest, integrity fields, publication time and
+status; it **does not select the release** or change `suites.selected_release_id`.
+The normal operator menu lists the existing selected release only once it is
+published and eligible. Selecting a different release remains a trusted catalog
+administration operation, outside the operator protocol.
+
+Publication locks the release within a consistent database transaction. It
+requires 1–100 genre-consistent editions, valid Windows/x64 emulator pins and no
+conflicting versions or ambiguous game artifacts. It freezes the exact edition
+IDs, artifact IDs, hashes, sizes, filenames/formats, emulator packages, display
+metadata and relevant onboarding prerequisites. Unavailable games remain
+explicit `import` entries; they are never silently omitted to make a suite look
+complete. A known local import may carry an expected fingerprint. Otherwise the
+operator must supply and validate a supported local image. RPCS3 entries require
+a complete local game-folder reference: an uploaded EBOOT can identify the
+expected executable, but is not advertised as a complete downloadable game.
+
+Game sources are `ticket`, `https` or `import`. Ticket entries pin the Drive file
+identity without embedding a ticket URL. Direct HTTPS game URLs must have no
+query string; temporary signed links belong in the ticket flow. The frozen plan
+contains no operator API key, cabinet-local path or issued download capability.
+Archives retain their measured/unknown installed-size distinction.
+
+`GET /v1/catalog/suite-releases/{id}/plan` verifies the stored signature, digest,
+release identity and current download eligibility. Changed checksums, sizes,
+formats, source identities or withdrawn approval fail with **409**, as does a
+withdrawn or draft release. Unknown releases return **404**. Such releases are
+omitted from the eligible menu. An older exact published release can still be
+read after the suite selection changes, permitting a pinned installation to
+resume. A repeated publish returns the existing envelope without rewriting it,
+including after signing-key rotation. To change published content, create and
+review a new release instead.
+
+The envelope is `{plan, sha256, publicKey, signature}`. Version 1 uses SHA-256 of
+the canonical typed plan and an Ed25519 signature over the domain-separated
+canonical bytes. `manifest_sha256` stores the plan digest, not a hash of the
+whole envelope JSON. The API derives a dedicated Ed25519 seed from
+`NCADE_DOWNLOAD_SIGNING_KEY` using a separate derivation domain; the host secret
+never enters a response. Publication is unavailable (**503**) when the existing
+download/signing configuration is absent. The frozen envelope carries its
+base64 public key and signature, so rotating the download signing key does not
+invalidate previously published plans. Rotation still revokes existing download
+tickets as before.
+
+The client initially trusts the signing key delivered by the authenticated
+HTTPS API, then pins the release, digest and envelope in its local checkpoint.
+This supplies integrity and continuity for this alpha, **not an independently
+provisioned offline trust root**. An Ed25519 signature and an expiring download
+ticket serve different purposes. Publication is restricted to Sengoku-Admin;
+operators receive **403** for that route. Local snapshot mode also blocks
+publication, eligible-suite discovery, install plans and ticket issuance; its
+metadata-only fixture contract cannot accidentally become a live installer.
+
+The normal CLI guide handles API-key enrollment, suite selection and installation
+without a pilot-plan JSON file; see [operator onboarding](operator-cli.md).
+`ncade-pilot` and file-based setup remain explicit advanced/development paths.
+No live Azure publication or database grant change is implied by this source
+implementation.
+
+Validation: shared-contract and handler tests cover signatures, rotation,
+tampering, source rules, operator authorization and snapshot boundaries.
+`TestPostgresSuitePublication` passed on a fresh, owned loopback-only PostgreSQL
+cluster with synthetic data and canonical migrations. It exercises publication,
+pinning, import requirements, revocation, selection changes, ambiguous artifacts
+and rollback. The server was stopped afterward; QA/production and real cabinet
+storage were not accessed.
 
 ## Add a game artifact
 
@@ -154,7 +234,7 @@ Checks: `scripts/Test.ps1` covers the Go build, vet, unit tests and .NET/IPC/des
 
 ### Emulator release authority
 
-`GET /v1/catalog/emulators` supplies the package manifests used by onboarding and `ncade emulator install`. PostgreSQL remains the authoritative catalog. On a catalog request, the API checks all five official release feeds unless a successful check happened within the last ten minutes. `POST /v1/admin/emulators/refresh` bypasses that cache and returns the same catalog, using the existing Sengoku Admin bearer token.
+`GET /v1/catalog/emulators` supplies package manifests for standalone `ncade emulator install` and advanced bundle onboarding. Normal cloud suite onboarding uses the exact emulator packages frozen in its signed release plan; it does not replace them with the latest feed result. PostgreSQL remains the authoritative catalog. On an emulator-catalog request, the API checks all five official release feeds unless a successful check happened within the last ten minutes. `POST /v1/admin/emulators/refresh` bypasses that cache and returns the same catalog, using the existing Sengoku Admin bearer token.
 
 | Emulator | Automatically selected Windows x64 release |
 | --- | --- |

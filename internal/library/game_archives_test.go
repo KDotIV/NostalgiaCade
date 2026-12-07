@@ -125,7 +125,7 @@ func TestGameArchiveInstallAndSuiteRetention(t *testing.T) {
 				data = tarFixture(t, tarMember{"folder/game.iso", body, tar.TypeReg}, tarMember{"README.txt", "Test data", tar.TypeReg})
 			}
 			e := archiveEntry(t, f, "game"+ext, data, archiveFixtureBytes)
-			manifest := Manifest{1, "archive", "racing", []Entry{e}}
+			manifest := Manifest{Version: 1, ID: "archive", GenreID: "racing", Games: []Entry{e}}
 			plan, err := f.m.Plan(context.Background(), manifest)
 			if err != nil || plan.AcquireBytes != e.Bytes || plan.RequiredBytes != e.Bytes+e.InstalledBytes {
 				t.Fatal(plan, err)
@@ -332,7 +332,7 @@ func TestGameArchiveDiskAndSourcePreflight(t *testing.T) {
 		t.Fatal("archive should measure its image during extraction", err)
 	}
 	f.m.freeBytes = func(string) (int64, error) { return e.Bytes + e.InstalledBytes + f.m.reserveBytes - 1, nil }
-	if _, err := f.m.Plan(context.Background(), Manifest{1, "archive", "racing", []Entry{e}}); err == nil {
+	if _, err := f.m.Plan(context.Background(), Manifest{Version: 1, ID: "archive", GenreID: "racing", Games: []Entry{e}}); err == nil {
 		t.Fatal("archive temporary space not included")
 	}
 }

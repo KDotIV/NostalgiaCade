@@ -93,7 +93,7 @@ func addAdminCommands(root *cobra.Command, ctx context.Context, runtime *runtime
 	run := func(args ...string) error {
 		return Run(ctx, append([]string{"--data-dir", runtime.dataDir}, args...), input, out)
 	}
-	wizard := func(path string) error {
+	fileWizard := func(path string) error {
 		fmt.Fprintln(out, "NCADE / ONBOARDING")
 		if path == "" {
 			fmt.Fprintln(out, "1 / Storage")
@@ -406,8 +406,28 @@ func addAdminCommands(root *cobra.Command, ctx context.Context, runtime *runtime
 		return nil
 	}
 	var configPath string
+	var resume bool
+	wizard := func(path string) error {
+		if path != "" {
+			if resume {
+				return fmt.Errorf("choose --config or --resume, not both")
+			}
+			return fileWizard(path)
+		}
+		credentials, err := access()
+		if err != nil {
+			return err
+		}
+		if strings.Contains(credentials.Source(), "administrator") {
+			fmt.Fprintln(out, "Using the saved legacy administrator connection for compatibility. Run api configure to replace it with your supplied operator API key.")
+		}
+		guide := cloudGuide{dataDir: runtime.dataDir, call: runtime.call, prompt: prompt, out: out,
+			nativeOnboard: func(id string) error { return run("emulator", "onboard", "--id", id) }}
+		return guide.run(ctx, credentials, resume)
+	}
 	guide := &cobra.Command{Use: "onboard", Short: "Guide storage, emulators and optional suite installation", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error { return wizard(configPath) }}
-	guide.Flags().StringVar(&configPath, "config", "", "Setup bundle or suite manifest JSON")
+	guide.Flags().StringVar(&configPath, "config", "", "Advanced/offline setup bundle or suite manifest JSON")
+	guide.Flags().BoolVar(&resume, "resume", false, "Resume the saved backend suite installation without choosing a different release")
 	root.AddCommand(guide)
 	var onboard bool
 	admin := &cobra.Command{Use: "admin", Short: "Interactive cabinet administrator terminal", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {

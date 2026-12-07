@@ -75,11 +75,40 @@ invalidates its ticket. This uses existing App Service bandwidth.
 
 ## Suite installation
 
-The trusted `ncade-pilot` operator resolves selected Drive artifacts while building
-a suite plan. It automatically loads the Windows operator connection enrolled by
-`ncade api configure` or the onboarding wizard. Paired `NCADE_CATALOG_API_URL` and
-`NCADE_CATALOG_API_TOKEN` values can override it for automation. The optional
-Windows wrapper still supports explicit local/Azure credentials:
+Normal desktop onboarding now uses the operator CLI and the hosted API. The
+operator enters the supplied key through hidden input, verifies the connection,
+chooses storage paths and selects an eligible published suite. The CLI retrieves
+that exact release's signed plan, handles required local imports and emulator/
+firmware steps, and confirms installation through the existing local core. No
+repository checkout, database credential or generated pilot-plan JSON is part of
+this normal station flow. See [operator onboarding](operator-cli.md).
+
+An administrator must first publish a reviewed draft using
+`POST /v1/admin/suite-releases/{id}/publish`; publication does not change the
+suite's existing selected-release pointer. The menu lists only selected,
+published releases whose frozen plans remain valid. Missing game content is
+explicitly marked for local import, including complete RPCS3 folders. Published
+plans freeze exact artifacts and emulator packages; the CLI never resolves a
+different release just because the selected suite or newest emulator changes.
+See [suite publication](catalog-admin-api.md#publish-and-install-a-suite-release)
+for grants, signing and eligibility.
+
+The plan carries stable artifact IDs, hashes, sizes and Drive file identities.
+The operator process obtains fresh short-lived tickets and verifies their
+integrity metadata against those pins before sending a working manifest to the
+core. Tickets do not enter the canonical signed plan. On resume, the CLI checks
+the same release and its persisted digest before refreshing capabilities; it
+does not regenerate a plan from the latest catalog. A withdrawn release or
+changed/revoked artifact stops installation. API keys stay in the operator
+process and DPAPI credential store; the core and emulators receive no key.
+The core may retain its scoped download URLs in its local operation
+journal, so diagnostic output must continue to omit signed URLs.
+
+The trusted `ncade-pilot` workflow remains an **advanced development option** for
+draft-catalog tests and prepared files. It automatically loads the Windows
+operator connection enrolled by `ncade api configure`. Paired
+`NCADE_CATALOG_API_URL` and `NCADE_CATALOG_API_TOKEN` can override it for automation.
+The optional Windows wrapper still supports explicit local/Azure credentials:
 
 ```powershell
 # Use the existing root and preserve any other required download hosts.
@@ -92,10 +121,19 @@ Windows wrapper still supports explicit local/Azure credentials:
 
 `-ApiTarget Local` uses local credentials; the default `Environment` uses injected
 values, or the saved connection when neither is set. Only scoped URLs enter the manifest. Go and C# launchers remove server
-credentials from child core/emulator environments. Existing direct downloads and
-local imports are unchanged. Build a fresh plan to renew expired links; the demo
-uses a saved operator key rather than an unattended identity login. Firmware/save artifacts can be downloaded
-by ID, while suite selection continues to select approved game artifacts only.
+credentials from child core/emulator environments. For this older prepared-file
+workflow, build a fresh pilot plan to renew expired links. That differs from the
+normal published-release workflow, which resumes the pinned plan and refreshes
+only its capabilities. Both use the saved operator key rather than an unattended
+identity login. Firmware/save artifacts can still be downloaded by ID; suite
+game downloads select only approved game artifacts. Direct downloads and local
+imports retain their existing verification and preservation rules.
+
+The new suite contract, publication and eligibility checks have passed synthetic
+unit/HTTP tests and an isolated PostgreSQL integration test. They do not prove
+that QA has published an installable suite or that a real four-cabinet deployment
+has passed acceptance. No QA/production database or real cabinet content was used
+for those tests; the separate App Service deployment workflow is unchanged.
 
 See Google's documentation for [binary downloads and byte ranges](https://developers.google.com/workspace/drive/api/guides/manage-downloads)
 and [service-account key handling](https://docs.cloud.google.com/iam/docs/best-practices-for-managing-service-account-keys).

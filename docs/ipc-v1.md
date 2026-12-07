@@ -38,8 +38,10 @@ The wire framing remains v1; the following additive methods require core 0.2. Pa
 | `emulators.register` | ID, adapter, executable, version | Registered local profile |
 | `library.games` | null | Installed local/active-suite games |
 | `library.plan` | Manifest | Revision, replacement entries and space/retention plan |
+| `library.verify` | `{ "manifest": <pinned manifest>, "operationId": "..." }` | `{ "ready", "releaseId", "gameCount" }`; exact active release/completed switch, inventory and prerequisites checked under the mutation lock |
 | `operations.submit` | Key, kind (`import`/`switch`), matching request body | Durable operation ID/state; work continues independently |
 | `operations.get` / `operations.retry` | `{ "id": "..." }` | Operation state, phase, error and serialized result |
+| `operations.byKey` | `{ "key": "..." }` | `{ "found", "operation" }`; absent keys return `found: false`; request bodies/download tickets are not returned |
 | `operations.cancel` | `{ "id": "..." }` | Cancellation accepted; poll until terminal |
 | `session.launch` | `{ "id": "game-id" }` | Session ID, PID and state |
 | `session.status` | null | Current/last session state and exit code |
@@ -49,6 +51,10 @@ The wire framing remains v1; the following additive methods require core 0.2. Pa
 `setup.configure` accepts either `root` with optional `downloadHosts`, or the existing `paths` object with six absolute folders. Root mode resolves `Emulators`, `ROMs`, `Firmware`, `Saves`, `Settings`, and `Cache` beneath the supplied root. If both forms are supplied, individual paths must match those derived from the root. Responses include the resolved paths and, in root mode, the root. Storage folders must not overlap each other or contain the application-state directory; they may share that directory as their parent. Normalization is shared with the CLI, while the core repeats validation before creating folders and persisting settings. This additive field uses the existing settings JSON and requires no database migration.
 
 Workflow parameters reject unknown fields. Typed domain failures use `-32010` and a stable code prefix in the message (`setup_required`, `busy`, `game_running`, `stale_plan`, etc.). Long file operations return immediately and are polled; the five-second RPC deadline does not cancel a submitted job. Operations are serialized, idempotency keys reject changed payloads, and cancellation does not restore removed ROMs. Explicit retry reconciles journaled state after restart.
+
+Backend-derived manifests include `emulators: [{ "id", "version", "sha256" }]` with one exact package pin for each used emulator. The core checks installed package/profile identity and prerequisite readiness before any old-game removal and again before activation. Legacy local manifests may omit this additive field. `library.verify` requires the cloud pins and verifies the installed inventory against the expected manifest and completed switch; it does not rehash every large game synchronously or certify gameplay. Installation and launch retain their existing integrity checks.
+
+The CLI records its stable key before submission, then uses `operations.byKey` after a lost response instead of resubmitting a different payload under that key. After a failed cloud game transfer, `onboard --resume` obtains fresh tickets and uses a new operation key and current removal plan. Generic `operations.retry` reuses the original request and therefore cannot refresh an expired download URL by itself. The operator API key never crosses IPC.
 
 Suite manifest entries additionally accept `reference: true` for local sources. The core verifies the external file before removing managed content, records an external suite entry, and detaches that entry on the next switch without deleting the original. Reference entries acquire zero bytes and have no managed artifact ID. RPCS3 disc-folder suites use this form with EBOOT.BIN; the complete source folder remains required.
 

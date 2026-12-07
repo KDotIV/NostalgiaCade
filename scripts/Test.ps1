@@ -24,8 +24,8 @@ try {
     & "$PSScriptRoot/Test-LocalSnapshot.ps1"
 
     $goPackages = @(switch ($Target) {
-        'Api' { @('./internal/apihost', './internal/catalogapi', './internal/catalogclient', './internal/drive', './internal/emucatalog', './internal/gamemetadata', './internal/postgres', './internal/processenv') }
-        'Desktop' { @('./cmd/ncade-core', './internal/cli', './internal/core', './internal/ipc', './internal/library', './internal/database', './internal/emucatalog', './internal/catalogclient', './internal/gamemetadata', './internal/processenv') }
+        'Api' { @('./internal/apihost', './internal/catalogapi', './internal/catalogclient', './internal/suiteplan', './internal/drive', './internal/emucatalog', './internal/gamemetadata', './internal/postgres', './internal/processenv') }
+        'Desktop' { @('./cmd/ncade-core', './internal/cli', './internal/core', './internal/ipc', './internal/library', './internal/database', './internal/emucatalog', './internal/catalogclient', './internal/suiteplan', './internal/gamemetadata', './internal/processenv') }
         'Migrations' { @('./internal/database') }
         'All' { @('./...') }
     })

@@ -43,8 +43,8 @@ jobs:
           go-version: '1.26.11'
       - name: Public API checks without migration assets
         run: |
-          go vet ./internal/apihost ./internal/catalogapi ./internal/postgres
-          go test -race ./internal/apihost ./internal/catalogapi
+          go vet ./internal/apihost ./internal/catalogapi ./internal/catalogclient ./internal/suiteplan ./internal/postgres
+          go test -race ./internal/apihost ./internal/catalogapi ./internal/catalogclient ./internal/suiteplan
 
   desktop:
     # Never make private SQL available to pull-request code. Enable only after
@@ -138,3 +138,4 @@ jobs:
           go test -race -p 1 -count=1 ./...
           NCADE_TEST_CATALOG=1 go test -race -count=1 ./internal/emucatalog -run '^TestPostgresCatalogPublication$'
           NCADE_TEST_CATALOG=1 go test -race -count=1 ./internal/catalogapi -run '^TestPostgresArtifacts$'
+          NCADE_TEST_CATALOG=1 go test -race -count=1 ./internal/catalogapi -run '^TestPostgresSuitePublication$'

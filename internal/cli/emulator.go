@@ -75,7 +75,7 @@ func addEmulatorOnboarding(parent *cobra.Command, ctx context.Context, runtime *
 		case "duckstation", "pcsx2":
 			steps = append(steps, struct{ kind, label string }{"bios", "BIOS file"})
 		case "rpcs3":
-			steps = append(steps, struct{ kind, label string }{"ps3-flash", "Existing dev_flash folder (use configure --firmware for a PUP instead)"})
+			steps = append(steps, struct{ kind, label string }{"ps3-flash", "Existing dev_flash folder or PS3UPDAT.PUP file"})
 		case "eden":
 			steps = append(steps, struct{ kind, label string }{"switch-keys", "prod.keys file"}, struct{ kind, label string }{"switch-firmware", "Extracted firmware folder containing NCA files"})
 		}
@@ -85,6 +85,10 @@ func addEmulatorOnboarding(parent *cobra.Command, ctx context.Context, runtime *
 				return err
 			}
 			if source != "" {
+				if state.Adapter == "rpcs3" && strings.HasSuffix(strings.ToLower(source), ".pup") {
+					fmt.Fprintln(out, "Complete RPCS3 firmware installation and close its window before continuing onboarding.")
+					return call("emulators.configure", library.ConfigureEmulatorRequest{ID: id, FirmwarePath: source})
+				}
 				if err = firmware(step.kind, source); err != nil {
 					return err
 				}

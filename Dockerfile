@@ -10,6 +10,7 @@ COPY internal/catalogapi ./internal/catalogapi
 COPY internal/drive ./internal/drive
 COPY internal/emucatalog ./internal/emucatalog
 COPY internal/gamemetadata ./internal/gamemetadata
+COPY internal/suiteplan ./internal/suiteplan
 COPY internal/postgres ./internal/postgres
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64

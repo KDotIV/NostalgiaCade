@@ -48,10 +48,19 @@ type Entry struct {
 	Source         Source               `json:"source"`
 }
 type Manifest struct {
-	Version int     `json:"version"`
-	ID      string  `json:"id"`
-	GenreID string  `json:"genreId"`
-	Games   []Entry `json:"games"`
+	Version   int                   `json:"version"`
+	ID        string                `json:"id"`
+	GenreID   string                `json:"genreId"`
+	Games     []Entry               `json:"games"`
+	Emulators []EmulatorRequirement `json:"emulators,omitempty"`
+}
+
+// EmulatorRequirement pins a cloud suite to an installed, prepared package.
+// Older local manifests omit these requirements and retain their existing behavior.
+type EmulatorRequirement struct {
+	ID      string `json:"id"`
+	Version string `json:"version"`
+	SHA256  string `json:"sha256"`
 }
 type ImportRequest struct {
 	Entry     Entry  `json:"entry"`
@@ -92,6 +101,21 @@ type Operation struct {
 	Phase  string `json:"phase"`
 	Error  string `json:"error"`
 	Result string `json:"result"`
+}
+type OperationLookup struct {
+	Found     bool      `json:"found"`
+	Operation Operation `json:"operation"`
+}
+
+type VerifyRequest struct {
+	Manifest    Manifest `json:"manifest"`
+	OperationID string   `json:"operationId"`
+}
+
+type Verification struct {
+	Ready     bool   `json:"ready"`
+	ReleaseID string `json:"releaseId"`
+	GameCount int    `json:"gameCount"`
 }
 type Plan struct {
 	UnmeasuredArchives int      `json:"unmeasuredArchives,omitempty"`

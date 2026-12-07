@@ -130,6 +130,9 @@ func (m *Manager) plan(ctx context.Context, s Setup, manifest Manifest) (Plan, [
 	if err := m.validateGenre(ctx, manifest.GenreID); err != nil {
 		return p, nil, err
 	}
+	if err := m.validateManifestEmulators(ctx, manifest); err != nil {
+		return p, nil, err
+	}
 	if err := m.db.QueryRowContext(ctx, "SELECT revision FROM active_suite WHERE singleton=1").Scan(&p.Revision); err != nil {
 		return p, nil, err
 	}
@@ -418,6 +421,9 @@ func (m *Manager) runSwitch(ctx context.Context, id string, r SwitchRequest) err
 		if err = m.acquire(ctx, s, root, e, id); err != nil {
 			return err
 		}
+	}
+	if err = m.validateManifestEmulators(ctx, r.Manifest); err != nil {
+		return err
 	}
 	if err = m.phase(ctx, id, "activating"); err != nil {
 		return err

@@ -9,7 +9,7 @@ import (
 	"github.com/KdotIV/NostalgiaCade/internal/library"
 )
 
-func setupGuide(dataDir string, prompt func(string) (string, error), out io.Writer) (library.Setup, error) {
+func storagePathsGuide(dataDir string, prompt func(string) (string, error), out io.Writer) (library.Setup, error) {
 	fmt.Fprintln(out, "Choose how to organize your content. No folder is preselected.\nSaves, settings, firmware and emulators survive genre changes.")
 	var value library.Setup
 	for {
@@ -56,6 +56,14 @@ func setupGuide(dataDir string, prompt func(string) (string, error), out io.Writ
 		}
 		value = resolved
 		break
+	}
+	return value, nil
+}
+
+func setupGuide(dataDir string, prompt func(string) (string, error), out io.Writer) (library.Setup, error) {
+	value, err := storagePathsGuide(dataDir, prompt, out)
+	if err != nil {
+		return value, err
 	}
 	for {
 		hosts, err := prompt("Approved download hosts (comma-separated; leave blank to disable downloads)")

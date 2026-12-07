@@ -297,6 +297,12 @@ func (s *Server) libraryCall(ctx context.Context, req Request) (any, *Error, boo
 		result, err = m.ConfigureEmulator(ctx, v)
 	case "library.games":
 		result, err = m.Games(ctx)
+	case "library.verify":
+		var v library.VerifyRequest
+		if decodeParams(req.Params, &v) != nil {
+			return bad()
+		}
+		result, err = m.Verify(ctx, v)
 	case "library.metadata":
 		var v library.Manifest
 		if decodeParams(req.Params, &v) != nil {
@@ -315,6 +321,14 @@ func (s *Server) libraryCall(ctx context.Context, req Request) (any, *Error, boo
 			return bad()
 		}
 		result, err = m.Submit(ctx, v)
+	case "operations.byKey":
+		var v struct {
+			Key string `json:"key"`
+		}
+		if decodeParams(req.Params, &v) != nil {
+			return bad()
+		}
+		result, err = m.OperationByKey(ctx, v.Key)
 	case "operations.get", "operations.retry", "operations.cancel":
 		if decodeParams(req.Params, &id) != nil {
 			return bad()
