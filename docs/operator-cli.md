@@ -54,6 +54,60 @@ Before game installation, a second confirmation shows the current revision, remo
 
 Completion means the local core verified the active release, its completed switch operation, installed content and exact emulator/profile readiness. It is not evidence of gameplay compatibility, input calibration or performance; those still require testing on the cabinet. A PS3 folder game uses its EBOOT.BIN as a local reference and requires the complete source folder to remain intact.
 
+### Verify installation and onboarding
+
+From the repository's PowerShell terminal, inspect the intended cabinet explicitly:
+
+```powershell
+./artifacts/bin/ncade.exe --data-dir 'C:\.ncade' api status
+./artifacts/bin/ncade.exe --data-dir 'C:\.ncade' paths
+./artifacts/bin/ncade.exe --data-dir 'C:\.ncade' emulator list
+./artifacts/bin/ncade.exe --data-dir 'C:\.ncade' emulator status --id pcsx2
+./artifacts/bin/ncade.exe --data-dir 'C:\.ncade' games
+./artifacts/bin/ncade.exe --data-dir 'C:\.ncade' session
+```
+
+Replace the data directory for another cabinet, and the emulator ID for another
+adapter. These commands inspect state without submitting an installation or
+switch; local queries can start the core if it is stopped. `api status` checks
+the current Windows user's saved connection or environment override, not a
+separate credential stored in that cabinet directory.
+
+Check that `paths` reports `configured: true` and the intended folders, the
+emulator has the expected version with `prepared: true`, `ready: true` and no
+`missing` prerequisites, and `games` lists the expected suite entries with
+`available: true`. These flags do not test whether a controller is connected or
+its bindings work. `session` reports the tracked process and exit status; a
+running process does not prove that a game rendered or accepted input.
+
+Use the operation ID printed by onboarding to inspect installation progress:
+
+```powershell
+./artifacts/bin/ncade.exe --data-dir 'C:\.ncade' operation show --id OPERATION_ID |
+    ConvertFrom-Json | Select-Object id, kind, state, phase, error
+Get-Content -LiteralPath 'C:\.ncade\core.log' -Tail 80
+```
+
+A suite switch should reach `state: completed` and `phase: ready`. The log helps
+diagnose core startup/runtime errors; an empty or quiet log alone is not success.
+The selected operation fields omit the raw `result`. Download requests in the
+local operation journal can contain signed URLs; redact those and credentials
+before sharing raw diagnostic files.
+
+For a previously completed installation, `onboard --resume` rechecks the signed
+release, completed operation, installed content and emulator prerequisites:
+
+```powershell
+./artifacts/bin/ncade.exe --data-dir 'C:\.ncade' onboard --resume
+```
+
+**Resume is not a read-only status command.** An incomplete checkpoint can resume
+installation, and a completed check updates the checkpoint. Use the inspection
+commands above first; use resume when continuing work or deliberately rerunning
+completion checks. Rendering, controller response and graceful exit still need
+a game-session test. See the [Drive QA validation handoff](handoffs/2026-12-06-drive-suite-onboarding.md)
+for observed runs and their remaining acceptance gaps.
+
 ### Resume or use an advanced bundle
 
 Run `onboard --resume` after an interruption. A cabinet-local `suite-onboarding.json` checkpoint records the signed plan, local imports and operation identities; it contains no operator key or game download tickets. One guide at a time may own that cabinet. Resume checks the same API origin, release digest and signing public key, reconnects to already-submitted operations, and verifies final readiness even if the checkpoint says completed. Do not edit the checkpoint to select a different release.
